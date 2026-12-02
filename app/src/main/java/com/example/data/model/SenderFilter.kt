@@ -38,35 +38,59 @@ object PredefinedSenders {
         ),
         SenderFilter(
             id = "16216",
-            name = "16216 (Rocket)",
+            name = "16216",
             category = CATEGORY_MFS,
             matchSenders = listOf("16216", "ROCKET", "Rocket"),
             description = "DBBL Rocket mobile banking",
-            defaultEnabled = false
+            defaultEnabled = true
+        ),
+        SenderFilter(
+            id = "16269",
+            name = "16269",
+            category = CATEGORY_MFS,
+            matchSenders = listOf("16269"),
+            description = "Shortcode 16269 banking/MFS alerts",
+            defaultEnabled = true
         ),
         SenderFilter(
             id = "upay",
-            name = "upay",
+            name = "Upay",
             category = CATEGORY_MFS,
-            matchSenders = listOf("upay", "UPAY", "16268"),
+            matchSenders = listOf("upay", "UPAY", "Upay", "16268"),
             description = "UCB Upay digital wallet",
-            defaultEnabled = false
+            defaultEnabled = true
         ),
         SenderFilter(
             id = "Cellfin",
             name = "Cellfin",
             category = CATEGORY_MFS,
-            matchSenders = listOf("Cellfin", "CELLFIN"),
+            matchSenders = listOf("Cellfin", "CELLFIN", "16259"),
             description = "Islami Bank Cellfin app",
-            defaultEnabled = false
+            defaultEnabled = true
         ),
         SenderFilter(
             id = "tap",
-            name = "tap",
+            name = "Tap",
             category = CATEGORY_MFS,
-            matchSenders = listOf("tap", "TAP"),
+            matchSenders = listOf("tap", "Tap", "TAP"),
             description = "Trust Axiata Pay",
-            defaultEnabled = false
+            defaultEnabled = true
+        ),
+        SenderFilter(
+            id = "Ipay",
+            name = "Ipay",
+            category = CATEGORY_MFS,
+            matchSenders = listOf("Ipay", "iPay", "IPAY"),
+            description = "iPay Systems digital wallet",
+            defaultEnabled = true
+        ),
+        SenderFilter(
+            id = "VF-Cash",
+            name = "VF-Cash",
+            category = CATEGORY_MFS,
+            matchSenders = listOf("VF-Cash", "VFCash", "VF_CASH"),
+            description = "VF-Cash mobile wallet",
+            defaultEnabled = true
         ),
         SenderFilter(
             id = "mCash",
@@ -138,19 +162,59 @@ object PredefinedSenders {
         // Top Banks
         SenderFilter(
             id = "BRACBANK",
-            name = "BRACBANK",
+            name = "BRAC BANK",
             category = CATEGORY_BANKS,
-            matchSenders = listOf("BRACBANK"),
+            matchSenders = listOf("BRACBANK", "BRAC BANK", "BracBank"),
             description = "BRAC Bank Limited alerts",
-            defaultEnabled = false
+            defaultEnabled = true
         ),
         SenderFilter(
             id = "IBBL",
             name = "IBBL",
             category = CATEGORY_BANKS,
-            matchSenders = listOf("IBBL", "IslamiBank"),
+            matchSenders = listOf("IBBL"),
             description = "Islami Bank Bangladesh Limited",
-            defaultEnabled = false
+            defaultEnabled = true
+        ),
+        SenderFilter(
+            id = "IBBL Card",
+            name = "IBBL Card",
+            category = CATEGORY_BANKS,
+            matchSenders = listOf("IBBL Card", "IBBLCARD", "IBBL_CARD"),
+            description = "Islami Bank Card alerts",
+            defaultEnabled = true
+        ),
+        SenderFilter(
+            id = "IslamiBank",
+            name = "IslamiBank",
+            category = CATEGORY_BANKS,
+            matchSenders = listOf("IslamiBank", "ISLAMIBANK", "Islami Bank"),
+            description = "IslamiBank SMS alerts",
+            defaultEnabled = true
+        ),
+        SenderFilter(
+            id = "AB BANK PLC",
+            name = "AB BANK PLC",
+            category = CATEGORY_BANKS,
+            matchSenders = listOf("AB BANK PLC", "ABBANKPLC"),
+            description = "AB Bank PLC alerts",
+            defaultEnabled = true
+        ),
+        SenderFilter(
+            id = "PUBALI BANK",
+            name = "PUBALI BANK",
+            category = CATEGORY_BANKS,
+            matchSenders = listOf("PUBALI BANK", "PubaliBank", "PUBALIBANK"),
+            description = "Pubali Bank PLC alerts",
+            defaultEnabled = true
+        ),
+        SenderFilter(
+            id = "UCB",
+            name = "UCB",
+            category = CATEGORY_BANKS,
+            matchSenders = listOf("UCB", "UCBL", "United Commercial Bank"),
+            description = "United Commercial Bank PLC alerts",
+            defaultEnabled = true
         ),
         SenderFilter(
             id = "Trust Bank",

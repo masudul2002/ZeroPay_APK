@@ -24,6 +24,7 @@ private val DarkColorScheme =
     onSurface = OnSurfaceDark,
     surfaceVariant = SurfaceVariantDark,
     onSurfaceVariant = OnSurfaceVariantDark,
+    outlineVariant = Slate700,
     error = ZeroRedError
   )
 
@@ -46,7 +47,7 @@ private val LightColorScheme =
 
 @Composable
 fun MyApplicationTheme(
-  darkTheme: Boolean = false,
+  darkTheme: Boolean = true,
   // Dynamic color is available on Android 12+ (false to preserve Zero Pay branding)
   dynamicColor: Boolean = false,
   content: @Composable () -> Unit,

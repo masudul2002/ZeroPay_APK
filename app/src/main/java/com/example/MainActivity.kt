@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Image(
-                                            painter = painterResource(id = R.drawable.logo_white_bg),
+                                            painter = painterResource(id = R.drawable.logo_transparent),
                                             contentDescription = "Zero Pay",
                                             modifier = Modifier
                                                 .height(34.dp)

@@ -299,7 +299,7 @@ fun SettingsScreen(
                             )
                         }
                         Text(
-                            text = "SMS Dispatch Analytics",
+                            text = "DATA MANAGEMENT",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -307,31 +307,40 @@ fun SettingsScreen(
 
                     val totalLogs = logs.size
                     val total = if (totalLogs == 0) 1 else totalLogs
-                    val filteredCount = totalLogs - (successCount + failedCount).coerceAtMost(totalLogs)
+                    val pendingCount = logs.count {
+                        it.status == "PENDING" ||
+                        it.status == "RETRY" ||
+                        it.status == "PAUSED" ||
+                        it.status.contains("QUEUE", ignoreCase = true)
+                    }
+                    val failedOnlyCount = logs.count {
+                        it.status.contains("FAIL", ignoreCase = true) ||
+                        (it.httpCode != null && it.httpCode !in 200..299 && it.status != "RETRY")
+                    }
 
                     StatBarRow(
-                        label = "Total SMS",
+                        label = "Total",
                         count = totalLogs,
                         ratio = if (totalLogs > 0) 1.0f else 0.05f,
-                        barColor = Color(0xFF0052FF)
+                        barColor = Color(0xFF38BDF8)
                     )
                     StatBarRow(
-                        label = "Synced / Success",
+                        label = "Synced",
                         count = successCount,
                         ratio = (successCount.toFloat() / total.toFloat()).coerceIn(0.02f, 1.0f),
                         barColor = ZeroGreenSuccess
                     )
                     StatBarRow(
-                        label = "Errors / Queued",
-                        count = failedCount,
-                        ratio = (failedCount.toFloat() / total.toFloat()).coerceIn(0.02f, 1.0f),
-                        barColor = ZeroRedError
+                        label = "Pending",
+                        count = pendingCount,
+                        ratio = (pendingCount.toFloat() / total.toFloat()).coerceIn(0.02f, 1.0f),
+                        barColor = Color(0xFFF59E0B)
                     )
                     StatBarRow(
-                        label = "Filtered / Paused",
-                        count = filteredCount.coerceAtLeast(0),
-                        ratio = (filteredCount.toFloat() / total.toFloat()).coerceIn(0.02f, 1.0f),
-                        barColor = Color(0xFF64748B)
+                        label = "Failed",
+                        count = failedOnlyCount,
+                        ratio = (failedOnlyCount.toFloat() / total.toFloat()).coerceIn(0.02f, 1.0f),
+                        barColor = ZeroRedError
                     )
                 }
             }
@@ -354,55 +363,12 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "System, Permissions & Cloud Sync",
+                        text = "CORE SETTINGS",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
 
-                    // Cloud Sync Toggle
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudSync,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = "Cloud Sync & Heartbeat",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = if (isCloudSyncEnabled) "Syncs device health & online status with server" else "Periodic cloud telemetry paused",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = isCloudSyncEnabled,
-                            onCheckedChange = { viewModel.setCloudSyncEnabled(it) },
-                            modifier = Modifier.testTag("toggle_cloud_sync"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = ZeroGreenSuccess
-                            )
-                        )
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                    // Whitelist Validation Toggle
+                    // 1. Whitelist Sender Validation
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -410,12 +376,12 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Strict Sender Whitelist",
+                                text = "Whitelist Sender Validation",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (isWhitelistEnabled) "Only forward SMS from approved MFS/Bank senders" else "Forward all incoming payment SMS to server parser",
+                                text = if (isWhitelistEnabled) "Only forward SMS from enabled whitelist senders" else "Forward all incoming payment SMS to server parser",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -433,7 +399,7 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                    // Battery Optimization Toggle (live ON_RESUME status)
+                    // 2. Battery Optimization Disabled (live ON_RESUME status)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -441,14 +407,14 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Battery Optimization Exemption",
+                                text = "Battery Optimization Disabled",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (isIgnoringBatteryOptimizations) "Unrestricted background execution active" else "Optimization enabled — background may sleep",
+                                text = if (isIgnoringBatteryOptimizations) "Unrestricted background execution active" else "Tap to disable battery optimization",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isIgnoringBatteryOptimizations) ZeroGreenSuccess else Color(0xFFD97706)
+                                color = if (isIgnoringBatteryOptimizations) ZeroGreenSuccess else Color(0xFFF59E0B)
                             )
                         }
                         Switch(
@@ -481,7 +447,7 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                    // SMS Permission Toggle
+                    // 3. Read SMS Permissions Enabled
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -495,19 +461,19 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Default.Sms,
                                 contentDescription = null,
-                                tint = if (permissionState.hasSmsPermission) ZeroGreenSuccess else Color(0xFFD97706),
+                                tint = if (permissionState.hasSmsPermission) ZeroGreenSuccess else Color(0xFFF59E0B),
                                 modifier = Modifier.size(20.dp)
                             )
                             Column {
                                 Text(
-                                    text = "SMS Read & Receive Permission",
+                                    text = "Read SMS Permissions Enabled",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
                                     text = if (permissionState.hasSmsPermission) "Granted (RECEIVE_SMS & READ_SMS)" else "Tap to grant required SMS permissions",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (permissionState.hasSmsPermission) ZeroGreenSuccess else Color(0xFFD97706)
+                                    color = if (permissionState.hasSmsPermission) ZeroGreenSuccess else Color(0xFFF59E0B)
                                 )
                             }
                         }
@@ -523,6 +489,49 @@ fun SettingsScreen(
                                 }
                             },
                             modifier = Modifier.testTag("toggle_sms_permission"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = ZeroGreenSuccess
+                            )
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    // 4. Cloud Sync Enabled
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloudSync,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Cloud Sync Enabled",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (isCloudSyncEnabled) "Syncs device health & online status with server" else "Periodic cloud telemetry paused",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = isCloudSyncEnabled,
+                            onCheckedChange = { viewModel.setCloudSyncEnabled(it) },
+                            modifier = Modifier.testTag("toggle_cloud_sync"),
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = ZeroGreenSuccess
@@ -621,7 +630,7 @@ fun SettingsScreen(
                             }
                             Column {
                                 Text(
-                                    text = "SMS Auto-Cleaning",
+                                    text = "SMS Cleaning Setting",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
@@ -145,7 +146,7 @@ fun FilterScreen(
                             }
                             Column {
                                 Text(
-                                    text = "Sender Whitelist Filters",
+                                    text = "Whitelist Senders",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -153,20 +154,35 @@ fun FilterScreen(
                                     text = if (isWhitelistEnabled) "ENABLED (${allowedSenders.size + customRules.count { it.enabled }} active)" else "DISABLED (forwarding all)",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isWhitelistEnabled) ZeroGreenSuccess else Color(0xFF64748B)
+                                    color = if (isWhitelistEnabled) ZeroGreenSuccess else Color(0xFF94A3B8)
                                 )
                             }
                         }
 
-                        Switch(
-                            checked = isWhitelistEnabled,
-                            onCheckedChange = { viewModel.setWhitelistEnabled(it) },
-                            modifier = Modifier.testTag("whitelist_master_switch"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = ZeroGreenSuccess
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconButton(
+                                onClick = { viewModel.syncNow() },
+                                modifier = Modifier.testTag("refresh_senders_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Refresh",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Switch(
+                                checked = isWhitelistEnabled,
+                                onCheckedChange = { viewModel.setWhitelistEnabled(it) },
+                                modifier = Modifier.testTag("whitelist_master_switch"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = ZeroGreenSuccess
+                                )
                             )
-                        )
+                        }
                     }
 
                     Text(
@@ -206,7 +222,7 @@ fun FilterScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add Sender", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("+ Add", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(

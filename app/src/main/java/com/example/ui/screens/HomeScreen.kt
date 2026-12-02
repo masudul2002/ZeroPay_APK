@@ -140,7 +140,12 @@ fun HomeScreen(
 
     // Filter recent SMS logs by tab: All, Pending, Synced, Failed
     val pendingLogs = remember(logs) {
-        logs.filter { it.status == "PENDING" || it.status == "PAUSED" }
+        logs.filter {
+            it.status == "PENDING" ||
+            it.status == "RETRY" ||
+            it.status == "PAUSED" ||
+            it.status.contains("QUEUE", ignoreCase = true)
+        }
     }
 
     val syncedLogs = remember(logs) {
@@ -151,7 +156,7 @@ fun HomeScreen(
         logs.filter {
             it.status.contains("FAIL", ignoreCase = true) ||
             it.status == "Failed: Not Paired" ||
-            (it.httpCode != null && it.httpCode !in 200..299)
+            (it.httpCode != null && it.httpCode !in 200..299 && it.status != "RETRY")
         }
     }
 
@@ -161,6 +166,20 @@ fun HomeScreen(
             2 -> syncedLogs
             3 -> failureLogs
             else -> logs
+        }
+    }
+
+    val groupedTabLogs = remember(currentTabLogs) {
+        val dateFormat = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault())
+        val todayStr = dateFormat.format(java.util.Date())
+        val yesterdayStr = dateFormat.format(java.util.Date(System.currentTimeMillis() - 24L * 60L * 60L * 1000L))
+        currentTabLogs.take(30).groupBy { log ->
+            val formatted = dateFormat.format(java.util.Date(log.createdAtMillis))
+            when (formatted) {
+                todayStr -> "Today • $formatted"
+                yesterdayStr -> "Yesterday • $formatted"
+                else -> formatted
+            }
         }
     }
 
@@ -517,8 +536,8 @@ fun HomeScreen(
                     title = "Received",
                     value = logs.size.toString(),
                     icon = Icons.Default.Sms,
-                    accentColor = Color(0xFF0052FF),
-                    backgroundColor = Color(0xFFEFF6FF)
+                    accentColor = Color(0xFF38BDF8),
+                    backgroundColor = Color(0xFF38BDF8).copy(alpha = 0.12f)
                 )
 
                 StatSummaryCard(
@@ -527,7 +546,7 @@ fun HomeScreen(
                     value = successCount.toString(),
                     icon = Icons.Default.MarkEmailRead,
                     accentColor = ZeroGreenSuccess,
-                    backgroundColor = Color(0xFFF0FDF4)
+                    backgroundColor = ZeroGreenSuccess.copy(alpha = 0.12f)
                 )
 
                 StatSummaryCard(
@@ -536,7 +555,7 @@ fun HomeScreen(
                     value = failedCount.toString(),
                     icon = Icons.Default.Error,
                     accentColor = ZeroRedError,
-                    backgroundColor = Color(0xFFFEF2F2)
+                    backgroundColor = ZeroRedError.copy(alpha = 0.12f)
                 )
             }
         }
@@ -686,8 +705,21 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(currentTabLogs.take(15), key = { it.id }) { log ->
-                RecentSmsItemCard(log = log)
+            groupedTabLogs.forEach { (dateLabel, dateLogs) ->
+                item(key = "date_header_$dateLabel") {
+                    Text(
+                        text = dateLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(top = 6.dp, bottom = 2.dp, start = 4.dp)
+                            .testTag("date_group_header_$dateLabel")
+                    )
+                }
+                items(dateLogs, key = { it.id }) { log ->
+                    RecentSmsItemCard(log = log)
+                }
             }
         }
 

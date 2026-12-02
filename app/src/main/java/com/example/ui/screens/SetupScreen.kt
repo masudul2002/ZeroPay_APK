@@ -160,7 +160,7 @@ fun SetupScreen(
 
         // Official Logo with Full Branding
         Image(
-            painter = painterResource(id = R.drawable.logo_white_bg),
+            painter = painterResource(id = R.drawable.logo_transparent),
             contentDescription = "Zero Pay",
             modifier = Modifier
                 .height(100.dp)
