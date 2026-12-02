@@ -13,8 +13,6 @@ import android.widget.Toast
 import com.example.ZeroPayApp
 import com.example.data.network.DispatchResult
 import com.example.data.repository.SmsRepository
-import com.example.util.FilterEvaluation
-import com.example.util.SmsFilterAndParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,17 +50,9 @@ class SmsReceiver : BroadcastReceiver() {
 
         val repository = SmsRepository.getInstance(context)
 
-        // Optional local enrichment only — NEVER drop SMS based on strict client-side TrxID/regex matching.
-        // Server-side ParserRegistry & amount-tweaking MatchingEngine are authoritative.
-        val customRules = repository.getCustomFilterRules()
-        val evaluation = SmsFilterAndParser.evaluateSms(sender, fullBody, customRules)
-        val optionalCleanData = (evaluation as? FilterEvaluation.Allowed)?.data
-
-        // Quick exit only if strict whitelist is enabled AND sender is not whitelisted
-        if (!repository.isSenderAllowed(sender)) {
-            Log.d(TAG, "Sender '$sender' is not in active whitelist. Dropping/logging locally.")
-        }
-
+        // Pure raw SMS forwarding: do NOT run client-side regex parsing/filtering that could drop valid SMS.
+        // User whitelist & ignore-keyword checks run inside repository.processIncomingSms(), and
+        // server-side ParserRegistry + MatchingEngine perform authoritative verification.
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(
                 context.applicationContext,
@@ -85,14 +75,10 @@ class SmsReceiver : BroadcastReceiver() {
                     sender = sender,
                     messageBody = fullBody,
                     simSlot = simSlot,
-                    cleanData = optionalCleanData
+                    cleanData = null
                 )
 
-                val displayLabel = if (optionalCleanData != null) {
-                    "${optionalCleanData.gateway} (${optionalCleanData.trxId})"
-                } else {
-                    sender.ifBlank { "SMS" }
-                }
+                val displayLabel = sender.ifBlank { "SMS" }
 
                 withContext(Dispatchers.Main) {
                     when (result) {

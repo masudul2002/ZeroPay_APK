@@ -82,6 +82,12 @@ class SmsPermissionState(
     var hasNotificationPermission by mutableStateOf(checkNotificationGranted(context))
         private set
 
+    var hasContactsPermission by mutableStateOf(checkContactsGranted(context))
+        private set
+
+    var hasCameraPermission by mutableStateOf(checkCameraGranted(context))
+        private set
+
     var showRationaleDialog by mutableStateOf(false)
     var showSettingsDialog by mutableStateOf(false)
 
@@ -91,6 +97,8 @@ class SmsPermissionState(
     fun refreshPermissions() {
         hasSmsPermission = checkSmsGranted(context)
         hasNotificationPermission = checkNotificationGranted(context)
+        hasContactsPermission = checkContactsGranted(context)
+        hasCameraPermission = checkCameraGranted(context)
     }
 
     /**
@@ -176,6 +184,18 @@ class SmsPermissionState(
             } else {
                 true
             }
+        }
+
+        fun checkContactsGranted(context: Context): Boolean {
+            return ContextCompat.checkSelfPermission(
+                context, Manifest.permission.READ_CONTACTS
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        fun checkCameraGranted(context: Context): Boolean {
+            return ContextCompat.checkSelfPermission(
+                context, Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
         }
     }
 }

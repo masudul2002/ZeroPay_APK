@@ -29,6 +29,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val cleaningIntervalDays: StateFlow<Int> = repository.cleaningIntervalDays
     val isAutoCleanEnabled: StateFlow<Boolean> = repository.isAutoCleanEnabled
     val isCloudSyncEnabled: StateFlow<Boolean> = repository.isCloudSyncEnabled
+    val themeMode: StateFlow<String> = repository.themeMode
 
     val logs: StateFlow<List<SmsLogEntity>> = repository.allLogs.stateIn(
         scope = viewModelScope,
@@ -254,6 +255,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repository.sendCloudHeartbeat()
             }
         }
+    }
+
+    fun setThemeMode(mode: String) {
+        repository.setThemeMode(mode)
     }
 
     fun clearConfig() {

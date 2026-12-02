@@ -30,9 +30,9 @@ object PredefinedSenders {
         ),
         SenderFilter(
             id = "Nagad",
-            name = "Nagad",
+            name = "NAGAD",
             category = CATEGORY_MFS,
-            matchSenders = listOf("Nagad", "16167"),
+            matchSenders = listOf("Nagad", "NAGAD", "16167"),
             description = "Nagad Post Office MFS",
             defaultEnabled = true
         ),
@@ -152,11 +152,11 @@ object PredefinedSenders {
         ),
         SenderFilter(
             id = "Pathao Pay",
-            name = "Pathao Pay",
+            name = "PathaoPay",
             category = CATEGORY_GATEWAYS,
             matchSenders = listOf("Pathao Pay", "PathaoPay", "PATHAOPAY"),
             description = "Pathao Pay digital wallet",
-            defaultEnabled = false
+            defaultEnabled = true
         ),
 
         // Top Banks

@@ -66,6 +66,9 @@ class SecurePreferencesManager(private val context: Context) {
     private val _isCloudSyncEnabled = MutableStateFlow(isCloudSyncEnabled())
     val isCloudSyncEnabled: StateFlow<Boolean> = _isCloudSyncEnabled.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(getThemeMode())
+    val themeMode: StateFlow<String> = _themeMode.asStateFlow()
+
     fun readConfig(): ConfigData {
         val webhookUrl = securePrefs.getString(KEY_WEBHOOK_URL, "").orEmpty()
         val deviceToken = (securePrefs.getString(KEY_DEVICE_TOKEN, null)
@@ -352,6 +355,20 @@ class SecurePreferencesManager(private val context: Context) {
         _isCloudSyncEnabled.value = enabled
     }
 
+    fun getThemeMode(): String {
+        return generalPrefs.getString(KEY_THEME_MODE, THEME_SYSTEM).orEmpty().ifBlank { THEME_SYSTEM }
+    }
+
+    fun setThemeMode(mode: String) {
+        val normalized = when (mode.uppercase()) {
+            THEME_DARK -> THEME_DARK
+            THEME_LIGHT -> THEME_LIGHT
+            else -> THEME_SYSTEM
+        }
+        generalPrefs.edit().putString(KEY_THEME_MODE, normalized).apply()
+        _themeMode.value = normalized
+    }
+
     companion object {
         private const val TAG = "ZeroPaySecurePrefs"
         private const val PREFS_SECURE_NAME = "zeropay_secure_prefs"
@@ -374,6 +391,11 @@ class SecurePreferencesManager(private val context: Context) {
         private const val KEY_AUTO_CLEAN_ENABLED = "auto_clean_enabled"
         private const val KEY_LAST_AUTO_CLEAN_MILLIS = "last_auto_clean_millis"
         private const val KEY_CLOUD_SYNC_ENABLED = "cloud_sync_enabled"
+        private const val KEY_THEME_MODE = "theme_mode"
+
+        const val THEME_SYSTEM = "SYSTEM"
+        const val THEME_DARK = "DARK"
+        const val THEME_LIGHT = "LIGHT"
 
         const val DEFAULT_CLEANING_DAYS = 30
 

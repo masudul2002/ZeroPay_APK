@@ -31,9 +31,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
@@ -108,6 +111,7 @@ fun SettingsScreen(
     val cleaningIntervalDays by viewModel.cleaningIntervalDays.collectAsState()
     val isAutoCleanEnabled by viewModel.isAutoCleanEnabled.collectAsState()
     val isCloudSyncEnabled by viewModel.isCloudSyncEnabled.collectAsState()
+    val themeMode by viewModel.themeMode.collectAsState()
 
     var webhookUrlInput by remember(config.webhookUrl) { mutableStateOf(config.webhookUrl) }
     var deviceTokenInput by remember(config.deviceToken) { mutableStateOf(config.deviceToken) }
@@ -128,6 +132,18 @@ fun SettingsScreen(
     }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        permissionState.refreshPermissions()
+    }
+
+    val contactsPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        permissionState.refreshPermissions()
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
         permissionState.refreshPermissions()
@@ -541,6 +557,104 @@ fun SettingsScreen(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
+                    // Contacts Permission Toggle
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Contacts,
+                                contentDescription = null,
+                                tint = if (permissionState.hasContactsPermission) ZeroGreenSuccess else Color(0xFFF59E0B),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Contacts Permission Enabled",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (permissionState.hasContactsPermission) "Granted (READ_CONTACTS)" else "Tap to grant Contacts access",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (permissionState.hasContactsPermission) ZeroGreenSuccess else Color(0xFFF59E0B)
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = permissionState.hasContactsPermission,
+                            onCheckedChange = {
+                                if (!permissionState.hasContactsPermission) {
+                                    contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                } else {
+                                    permissionState.openAppSettings()
+                                }
+                            },
+                            modifier = Modifier.testTag("toggle_contacts_permission"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = ZeroGreenSuccess
+                            )
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    // Camera Permission Toggle
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = null,
+                                tint = if (permissionState.hasCameraPermission) ZeroGreenSuccess else Color(0xFFF59E0B),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Camera Permission Enabled",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (permissionState.hasCameraPermission) "Granted (QR Scanner ready)" else "Tap to grant Camera access for QR pairing",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (permissionState.hasCameraPermission) ZeroGreenSuccess else Color(0xFFF59E0B)
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = permissionState.hasCameraPermission,
+                            onCheckedChange = {
+                                if (!permissionState.hasCameraPermission) {
+                                    cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                                } else {
+                                    permissionState.openAppSettings()
+                                }
+                            },
+                            modifier = Modifier.testTag("toggle_camera_permission"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = ZeroGreenSuccess
+                            )
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
                     // Notification Permission Toggle
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -555,19 +669,19 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Default.Notifications,
                                 contentDescription = null,
-                                tint = if (permissionState.hasNotificationPermission) ZeroGreenSuccess else Color(0xFFD97706),
+                                tint = if (permissionState.hasNotificationPermission) ZeroGreenSuccess else Color(0xFFF59E0B),
                                 modifier = Modifier.size(20.dp)
                             )
                             Column {
                                 Text(
-                                    text = "Notification Permission",
+                                    text = "Notification Permission Enabled",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = if (permissionState.hasNotificationPermission) "Granted (Foreground status & alerts)" else "Required for active foreground service alerts",
+                                    text = if (permissionState.hasNotificationPermission) "Granted (Local foreground status & alerts)" else "Tap to grant local Notification alerts",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (permissionState.hasNotificationPermission) ZeroGreenSuccess else Color(0xFFD97706)
+                                    color = if (permissionState.hasNotificationPermission) ZeroGreenSuccess else Color(0xFFF59E0B)
                                 )
                             }
                         }
@@ -586,6 +700,52 @@ fun SettingsScreen(
                                 checkedTrackColor = ZeroGreenSuccess
                             )
                         )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                    // Appearance: Dark / Light / System Theme Selector
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DarkMode,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Theme Mode",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Switch cleanly between Dark, Light, or System theme",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("SYSTEM" to "System", "DARK" to "Dark", "LIGHT" to "Light").forEach { (modeKey, label) ->
+                                FilterChip(
+                                    selected = themeMode == modeKey,
+                                    onClick = { viewModel.setThemeMode(modeKey) },
+                                    label = { Text(label, fontSize = 12.sp) },
+                                    modifier = Modifier.testTag("theme_mode_${modeKey.lowercase()}")
+                                )
+                            }
+                        }
                     }
                 }
             }

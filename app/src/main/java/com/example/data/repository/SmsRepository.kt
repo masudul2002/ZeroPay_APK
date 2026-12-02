@@ -31,6 +31,7 @@ class SmsRepository(
     val cleaningIntervalDays: StateFlow<Int> = securePreferencesManager.cleaningIntervalDays
     val isAutoCleanEnabled: StateFlow<Boolean> = securePreferencesManager.isAutoCleanEnabled
     val isCloudSyncEnabled: StateFlow<Boolean> = securePreferencesManager.isCloudSyncEnabled
+    val themeMode: StateFlow<String> = securePreferencesManager.themeMode
 
     val allLogs: Flow<List<SmsLogEntity>> = database.smsLogDao().getAllLogs()
     val successCount: Flow<Int> = database.smsLogDao().getSuccessCount()
@@ -199,6 +200,7 @@ class SmsRepository(
     fun setCleaningIntervalDays(days: Int) = securePreferencesManager.setCleaningIntervalDays(days)
     fun setAutoCleanEnabled(enabled: Boolean) = securePreferencesManager.setAutoCleanEnabled(enabled)
     fun setCloudSyncEnabled(enabled: Boolean) = securePreferencesManager.setCloudSyncEnabled(enabled)
+    fun setThemeMode(mode: String) = securePreferencesManager.setThemeMode(mode)
 
     fun getCustomFilterRules(): List<CustomFilterRule> = securePreferencesManager.getCustomFilterRules()
     fun saveCustomFilterRules(rules: List<CustomFilterRule>) = securePreferencesManager.saveCustomFilterRules(rules)
@@ -459,22 +461,16 @@ class SmsRepository(
             return DispatchResult.Failure(code = null, errorMessage = "Zero Pay webhook not configured yet")
         }
 
-        val optionalCleanData = when (
-            val eval = SmsFilterAndParser.evaluateSms(log.sender, log.messageBody, getCustomFilterRules())
-        ) {
-            is FilterEvaluation.Allowed -> eval.data
-            else -> null
-        }
-
         val resolvedMsgId = log.deviceMessageId?.ifBlank { null } ?: "sms_log_${log.id}"
 
+        // Pure raw SMS retry — preserves exact sender, rawText/messageBody, timestamp, simSlot & deviceMessageId
         val result = webhookDispatcher.dispatchSms(
             config = config,
             sender = log.sender,
             messageBody = log.messageBody,
             simSlot = WebhookDispatcher.normalizeSimSlot(log.simSlot),
             isoTimestamp = log.timestamp,
-            cleanData = optionalCleanData,
+            cleanData = null,
             deviceMessageId = resolvedMsgId
         )
 

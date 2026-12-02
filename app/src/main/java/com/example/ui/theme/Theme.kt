@@ -47,7 +47,7 @@ private val LightColorScheme =
 
 @Composable
 fun MyApplicationTheme(
-  darkTheme: Boolean = true,
+  darkTheme: Boolean = isSystemInDarkTheme(),
   // Dynamic color is available on Android 12+ (false to preserve Zero Pay branding)
   dynamicColor: Boolean = false,
   content: @Composable () -> Unit,

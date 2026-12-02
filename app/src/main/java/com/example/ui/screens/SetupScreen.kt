@@ -158,9 +158,10 @@ fun SetupScreen(
     ) {
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Official Logo with Full Branding
+        // Official Logo with Full Branding (adapts cleanly to Dark & Light themes)
+        val isDarkTheme = MaterialTheme.colorScheme.background.red < 0.5f
         Image(
-            painter = painterResource(id = R.drawable.logo_transparent),
+            painter = painterResource(id = if (isDarkTheme) R.drawable.logo_transparent else R.drawable.logo_white_bg),
             contentDescription = "Zero Pay",
             modifier = Modifier
                 .height(100.dp)
