@@ -98,19 +98,12 @@ fun SetupScreen(
     val testStatus by viewModel.testStatus.collectAsState()
     val lastError by viewModel.lastError.collectAsState()
 
-    var manualWebhookUrl by remember(config.webhookUrl) { mutableStateOf(config.webhookUrl) }
-    var manualDeviceSecret by remember(config.deviceToken) { mutableStateOf(config.deviceToken) }
-    var manualHmacSecret by remember(config.deviceSecret) { mutableStateOf(config.deviceSecret) }
-    var manualDeviceId by remember(config.deviceId) { mutableStateOf(config.deviceId.ifBlank { "sim-gateway-01" }) }
-    var isSecretVisible by remember { mutableStateOf(false) }
-    var isManualExpanded by remember { mutableStateOf(false) }
-    var isEmailLoginExpanded by remember { mutableStateOf(false) }
+    var isEmailLoginExpanded by remember { mutableStateOf(true) }
     var loginBaseUrl by remember(config.baseUrl) { mutableStateOf(config.effectiveBaseUrl) }
     var loginEmail by remember(config.userEmail) { mutableStateOf(config.userEmail) }
     var loginPassword by remember { mutableStateOf("") }
     var isLoginPasswordVisible by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
-    var validationError by remember { mutableStateOf<String?>(null) }
     var showPasteJsonDialog by remember { mutableStateOf(false) }
     var pasteJsonInput by remember { mutableStateOf("") }
 
@@ -121,25 +114,15 @@ fun SetupScreen(
         permissionState.handlePermissionResult(perms)
     }
 
-    // Auto-populate from any scanned QR code payload without requiring manual paste
+    // Auto-populate Base URL if a scanned QR payload exists
     val lastScannedPayload by viewModel.lastScannedPayload.collectAsState()
     LaunchedEffect(lastScannedPayload) {
         if (lastScannedPayload.isNotBlank()) {
-            val payload = lastScannedPayload.trim()
-            val parsedResult = viewModel.parsePayload(payload)
+            val parsedResult = viewModel.parsePayload(lastScannedPayload.trim())
             if (parsedResult.isSuccess) {
                 val data = parsedResult.getOrThrow()
-                manualWebhookUrl = data.webhookUrl
-                manualDeviceSecret = data.deviceToken
-                manualDeviceId = data.deviceId
-                isManualExpanded = true
-            } else if (payload.startsWith("http://") || payload.startsWith("https://")) {
-                manualWebhookUrl = payload
-                isManualExpanded = true
-            } else {
-                if (manualWebhookUrl.isNotBlank() && manualDeviceSecret.isBlank()) {
-                    manualDeviceSecret = payload
-                    isManualExpanded = true
+                if (data.effectiveBaseUrl.isNotBlank()) {
+                    loginBaseUrl = data.effectiveBaseUrl
                 }
             }
         }
@@ -411,7 +394,7 @@ fun SetupScreen(
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Sign In with Email & Password",
+                            text = "Sign In with Email / User ID & Password",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -432,7 +415,7 @@ fun SetupScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Fallback login when QR scanning is unavailable. Connects and provisions this device automatically.",
+                            text = "Sign in with your Zero Pay merchant dashboard Email or User ID and Password to connect this device.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -458,8 +441,8 @@ fun SetupScreen(
                                 loginEmail = it
                                 loginError = null
                             },
-                            label = { Text("Account Email") },
-                            placeholder = { Text("merchant@yourdomain.com") },
+                            label = { Text("Merchant Email or User ID") },
+                            placeholder = { Text("merchant@yourdomain.com or user_id") },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -502,13 +485,13 @@ fun SetupScreen(
                         Button(
                             onClick = {
                                 val base = loginBaseUrl.trim()
-                                val emailVal = loginEmail.trim()
+                                val identifierVal = loginEmail.trim()
                                 if (base.isBlank() || (!base.startsWith("http://") && !base.startsWith("https://"))) {
                                     loginError = "Valid Base URL (http:// or https://) is required"
                                     return@Button
                                 }
-                                if (emailVal.isBlank() || !emailVal.contains("@")) {
-                                    loginError = "Valid email address is required"
+                                if (identifierVal.isBlank()) {
+                                    loginError = "Merchant Email or User ID is required"
                                     return@Button
                                 }
                                 if (loginPassword.isBlank()) {
@@ -517,12 +500,12 @@ fun SetupScreen(
                                 }
                                 loginError = null
                                 scope.launch {
-                                    val res = viewModel.loginWithEmailPassword(base, emailVal, loginPassword)
+                                    val res = viewModel.loginWithEmailPassword(base, identifierVal, loginPassword)
                                     if (res.isSuccess) {
                                         Toast.makeText(context, "Signed in & device connected!", Toast.LENGTH_SHORT).show()
                                         onSetupComplete()
                                     } else {
-                                        val msg = res.exceptionOrNull()?.message ?: "Sign-in failed"
+                                        val msg = res.exceptionOrNull()?.message ?: "Invalid credentials or server rejected login"
                                         loginError = msg
                                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                     }
@@ -541,242 +524,6 @@ fun SetupScreen(
                                 Text("Signing in...")
                             } else {
                                 Text("Sign In & Connect Device", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Manual Setup Fallback
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { isManualExpanded = !isManualExpanded }
-                        .padding(vertical = 6.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Manual Setup Fallback",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Icon(
-                        imageVector = if (isManualExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                AnimatedVisibility(visible = isManualExpanded) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            text = "Enter server credentials manually if camera scanning is not available:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        OutlinedTextField(
-                            value = manualWebhookUrl,
-                            onValueChange = { input ->
-                                val trimmed = input.trim()
-                                if (trimmed.contains("{") || trimmed.contains("webhookUrl") || trimmed.contains("deviceToken") || trimmed.contains("dev_")) {
-                                    val result = viewModel.parsePayload(trimmed)
-                                    if (result.isSuccess) {
-                                        val parsed = result.getOrNull()
-                                        if (parsed != null) {
-                                            manualWebhookUrl = parsed.webhookUrl
-                                            manualDeviceSecret = parsed.deviceToken
-                                            manualDeviceId = parsed.deviceId
-                                            validationError = null
-                                            return@OutlinedTextField
-                                        }
-                                    }
-                                }
-                                manualWebhookUrl = input
-                                validationError = null
-                            },
-                            label = { Text("Webhook URL") },
-                            placeholder = { Text("https://api.yourdomain.com/sms/callback") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("webhook_url_input"),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        OutlinedTextField(
-                            value = manualDeviceSecret,
-                            onValueChange = {
-                                manualDeviceSecret = it
-                                validationError = null
-                            },
-                            label = { Text("Device Secret / API Key") },
-                            placeholder = { Text("e.g. sec_live_...") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("device_secret_input"),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            visualTransformation = if (isSecretVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { isSecretVisible = !isSecretVisible }) {
-                                    Icon(
-                                        imageVector = if (isSecretVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = if (isSecretVisible) "Hide secret" else "Show secret"
-                                    )
-                                }
-                            }
-                        )
-
-                        OutlinedTextField(
-                            value = manualDeviceId,
-                            onValueChange = { manualDeviceId = it },
-                            label = { Text("Device Identifier (Optional)") },
-                            placeholder = { Text("sim-gateway-01") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("device_id_input"),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        if (validationError != null) {
-                            Text(
-                                text = validationError ?: "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(start = 4.dp)
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (manualWebhookUrl.isBlank()) {
-                                        validationError = "Please enter Webhook URL first"
-                                        return@OutlinedButton
-                                    }
-                                    viewModel.saveConfigManual(
-                                        webhookUrl = manualWebhookUrl.trim(),
-                                        deviceToken = manualDeviceSecret.trim(),
-                                        deviceId = manualDeviceId.trim().ifBlank { "sim-gateway-01" }
-                                    )
-                                    viewModel.sendTestWebhook()
-                                },
-                                enabled = !isTesting && manualWebhookUrl.isNotBlank(),
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                if (isTesting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(imageVector = Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Test URL")
-                            }
-
-                            Button(
-                                onClick = {
-                                    var url = manualWebhookUrl.trim()
-                                    var secret = manualDeviceSecret.trim()
-                                    var devId = manualDeviceId.trim().ifBlank { "sim-gateway-01" }
-
-                                    // If user pasted raw JSON into the webhook URL field, auto-extract credentials
-                                    if (url.contains("{") || url.contains("webhookUrl") || url.contains("deviceToken") || url.contains("dev_")) {
-                                        val parsed = viewModel.parsePayload(url)
-                                        if (parsed.isSuccess) {
-                                            val data = parsed.getOrThrow()
-                                            url = data.webhookUrl
-                                            if (secret.isBlank()) secret = data.deviceToken
-                                            if (devId == "sim-gateway-01" || devId.isBlank()) devId = data.deviceId
-                                            manualWebhookUrl = url
-                                            manualDeviceSecret = secret
-                                            manualDeviceId = devId
-                                        }
-                                    }
-
-                                    if (url.isBlank()) {
-                                        validationError = "Webhook URL is required"
-                                        return@Button
-                                    }
-                                    if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                                        validationError = "URL must start with http:// or https://"
-                                        return@Button
-                                    }
-                                    if (secret.isBlank()) {
-                                        validationError = "Device Secret is required"
-                                        return@Button
-                                    }
-
-                                    validationError = null
-                                    viewModel.clearConnectionError()
-                                    scope.launch {
-                                        val result = viewModel.connectAndHandshake(url, secret, devId)
-                                        when (result) {
-                                            is DispatchResult.Success -> {
-                                                Toast.makeText(context, "Connected & Paired successfully!", Toast.LENGTH_SHORT).show()
-                                                onSetupComplete()
-                                            }
-                                            is DispatchResult.Failure -> {
-                                                val toastMsg = if (result.errorMessage.contains("Invalid Token", ignoreCase = true) || result.code in listOf(400, 401, 403, 404)) {
-                                                    "Invalid Token or Server Rejected Pairing"
-                                                } else {
-                                                    result.errorMessage
-                                                }
-                                                Toast.makeText(context, toastMsg, Toast.LENGTH_LONG).show()
-                                                validationError = toastMsg
-                                            }
-                                        }
-                                    }
-                                },
-                                enabled = !isConnecting && !isTesting,
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .testTag("save_config_button"),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                if (isConnecting) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Connecting...")
-                                } else {
-                                    Icon(imageVector = Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Save & Connect")
-                                }
                             }
                         }
                     }

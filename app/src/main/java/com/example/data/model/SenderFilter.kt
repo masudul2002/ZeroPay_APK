@@ -328,7 +328,24 @@ object PredefinedSenders {
             }
         }
 
-        // Also check if custom sender added directly equals rawSender
-        return enabledFilterIds.any { it.trim().lowercase() == normalized }
+        // Also check manually added custom senders (exact, digit-normalized phone suffix, or alphanumeric contains)
+        val rawDigits = trimmed.filter { it.isDigit() }
+        return enabledFilterIds.any { entry ->
+            val custom = entry.trim().lowercase()
+            if (custom.isBlank()) return@any false
+            if (custom == normalized) return@any true
+
+            val customDigits = custom.filter { it.isDigit() }
+            if (customDigits.length >= 6 && rawDigits.length >= 6) {
+                val cTail = if (customDigits.length > 10) customDigits.takeLast(10) else customDigits
+                val rTail = if (rawDigits.length > 10) rawDigits.takeLast(10) else rawDigits
+                if (cTail == rTail || rawDigits.endsWith(customDigits) || customDigits.endsWith(rawDigits)) {
+                    return@any true
+                }
+            }
+
+            // Alphanumeric sender ID match (e.g. "CityBank" matches "CITYBANK" or "CityBank-BD")
+            custom.length >= 3 && (normalized.contains(custom) || custom.contains(normalized))
+        }
     }
 }

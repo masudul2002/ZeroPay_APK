@@ -75,7 +75,7 @@ jobs:
         
         AAB_FOUND=$(find app/build/outputs/bundle/release -name "*.aab" 2>/dev/null | head -n 1)
         
-        TAG_NAME="${GITHUB_REF_NAME:-v1.20.0}"
+        TAG_NAME="${GITHUB_REF_NAME:-v1.0.0}"
         if [ -n "$APK_FOUND" ]; then
           echo "Copying $APK_FOUND to release/ZeroPay-${TAG_NAME}.apk"
           cp "$APK_FOUND" "release/ZeroPay-${TAG_NAME}.apk"
@@ -109,19 +109,18 @@ jobs:
           release/*.aab
         body: |
           ### 🚀 ZeroPay SMS Forwarder ${{ github.ref_name }}
-          Enterprise-grade automated MFS & Banking SMS ingestion & real-time webhook pipeline for the ZeroPay gateway ecosystem (`https://www.zero-pay.tech`).
+          Enterprise-grade automated MFS & Banking SMS forwarding client for the ZeroPay gateway ecosystem (`https://www.zero-pay.tech`).
 
           #### 📥 Direct Download Links:
-          - **[Download ZeroPay-v1.20.0.apk](https://github.com/masudul2002/ZeroPay_APK/releases/download/${{ github.ref_name }}/ZeroPay-${{ github.ref_name }}.apk)**
-          - **[Download ZeroPay-SMS-Forwarder-v1.20.0.apk](https://github.com/masudul2002/ZeroPay_APK/releases/download/${{ github.ref_name }}/ZeroPay-SMS-Forwarder-${{ github.ref_name }}.apk)**
+          - **[Download ZeroPay-${{ github.ref_name }}.apk](https://github.com/masudul2002/ZeroPay_APK/releases/download/${{ github.ref_name }}/ZeroPay-${{ github.ref_name }}.apk)**
+          - **[Download ZeroPay-SMS-Forwarder-${{ github.ref_name }}.apk](https://github.com/masudul2002/ZeroPay_APK/releases/download/${{ github.ref_name }}/ZeroPay-SMS-Forwarder-${{ github.ref_name }}.apk)**
+          - **[Download ZeroPay-${{ github.ref_name }}.aab](https://github.com/masudul2002/ZeroPay_APK/releases/download/${{ github.ref_name }}/ZeroPay-${{ github.ref_name }}.aab)**
 
-          #### ⚡ What's New in v1.20.0:
-          - **Comprehensive 14+ Gateway & Bank Parsing Engine:** High-precision regex parsers for bKash, Nagad (Bangla QR, Personal, Add Money), Upay (Bangla QR, Personal), BRAC Bank, TallyPay QR, Islami Bank (IBBL ATM, Deposit Slip), Midland Bank, Sonali Bank NPSB, Trust Bank (ATM, Card Received), etc.
-          - **Universal Fallback SMS Parser:** Intelligent dynamic parser that extracts Amount, Sender/Account, and generates reliable transaction payloads for unlisted or unexpected bank/MFS receipts without dropping genuine funds.
-          - **Deterministic Reference Fallback:** Automatically generates secure, idempotent `REF-<HEX12>` reference tokens for bank credits lacking traditional transaction IDs.
-          - **ProGuard / R8 Optimization & Production Signing:** Reduced APK footprint by ~73% (down to ~5MB) with robust keep rules protecting SMS BroadcastReceivers, Room DB, and network dispatchers.
-          - **Instant Handshake & Pairing Sync:** Verifies credentials immediately on manual paste and QR code scanning to sync status with the web dashboard.
-          - **Zero-Drop Dispatcher:** Intercepted payment SMS are never dropped by sender whitelist restrictions, automatically routing to `https://www.zero-pay.tech/api/v1/webhook`.
+          #### ⚡ Release ${{ github.ref_name }} Highlights:
+          - **Two Frictionless Connection Methods:** One-Tap QR Code Scan and Base URL + Merchant Dashboard Email/User ID & Password login with encrypted credential storage.
+          - **Pure Raw SMS Forwarding & Auth Headers:** Dispatches raw SMS payloads (`sender`, `rawText`, `messageBody`, `receivedAt`, `timestamp`, `simSlot`, `deviceId`, `deviceMessageId`) with `Authorization: Bearer`, `X-Device-Token`, `X-Device-Id`, and optional `X-Device-Signature` HMAC headers.
+          - **Predefined + Manual `+ Add` Senders:** 25+ predefined MFS/Bank senders plus custom manual sender addition with phone-suffix & alphanumeric matching.
+          - **Dark & Light Theme + 4 Runtime Permissions:** System/Dark/Light theme switching, 1–90 day auto-cleaning, `FlowRow` ignore keywords, durable offline retry + boot auto-restart, and Contacts/SMS/Camera/Notification permission controls.
         draft: false
         prerelease: false
       env:

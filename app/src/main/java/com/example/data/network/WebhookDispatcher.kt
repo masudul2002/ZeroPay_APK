@@ -280,7 +280,10 @@ class WebhookDispatcher(
 
         try {
             val payload = JSONObject().apply {
-                put("email", email.trim())
+                val trimmedIdent = email.trim()
+                put("identifier", trimmedIdent)
+                put("email", trimmedIdent)
+                put("userId", trimmedIdent)
                 put("password", password)
                 if (existingDeviceId.isNotBlank() && existingDeviceId != "sim-gateway-01") {
                     put("deviceId", existingDeviceId.trim())
