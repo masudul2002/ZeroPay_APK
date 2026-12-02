@@ -10,10 +10,11 @@ data class SmsLogEntity(
     val sender: String,
     val messageBody: String,
     val timestamp: String,
-    val simSlot: String = "SIM_1",
+    val simSlot: String = "SLOT_1",
     val deviceId: String,
-    val status: String, // "SUCCESS", "FAILED", "IGNORED"
+    val status: String, // "SUCCESS", "FAILED", "RETRY", "FILTERED", "PAUSED"
     val httpCode: Int? = null,
     val errorMessage: String? = null,
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val deviceMessageId: String? = null
 )

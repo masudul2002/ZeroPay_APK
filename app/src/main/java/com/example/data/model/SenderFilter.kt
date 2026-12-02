@@ -14,7 +14,9 @@ object PredefinedSenders {
     const val CATEGORY_GATEWAYS = "Payment Gateways"
     const val CATEGORY_BANKS = "Top Banks"
 
-    val DEFAULT_ENABLED_IDS = setOf("bKash", "Nagad")
+    val DEFAULT_ENABLED_IDS: Set<String> by lazy {
+        ALL.map { it.id }.toSet()
+    }
 
     val ALL: List<SenderFilter> = listOf(
         // Top MFS

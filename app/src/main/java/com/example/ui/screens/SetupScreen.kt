@@ -99,10 +99,17 @@ fun SetupScreen(
     val lastError by viewModel.lastError.collectAsState()
 
     var manualWebhookUrl by remember(config.webhookUrl) { mutableStateOf(config.webhookUrl) }
-    var manualDeviceSecret by remember(config.deviceSecret) { mutableStateOf(config.deviceSecret) }
+    var manualDeviceSecret by remember(config.deviceToken) { mutableStateOf(config.deviceToken) }
+    var manualHmacSecret by remember(config.deviceSecret) { mutableStateOf(config.deviceSecret) }
     var manualDeviceId by remember(config.deviceId) { mutableStateOf(config.deviceId.ifBlank { "sim-gateway-01" }) }
     var isSecretVisible by remember { mutableStateOf(false) }
     var isManualExpanded by remember { mutableStateOf(false) }
+    var isEmailLoginExpanded by remember { mutableStateOf(false) }
+    var loginBaseUrl by remember(config.baseUrl) { mutableStateOf(config.effectiveBaseUrl) }
+    var loginEmail by remember(config.userEmail) { mutableStateOf(config.userEmail) }
+    var loginPassword by remember { mutableStateOf("") }
+    var isLoginPasswordVisible by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<String?>(null) }
     var validationError by remember { mutableStateOf<String?>(null) }
     var showPasteJsonDialog by remember { mutableStateOf(false) }
     var pasteJsonInput by remember { mutableStateOf("") }
@@ -367,6 +374,175 @@ fun SetupScreen(
                         text = "Paste Pairing JSON",
                         style = MaterialTheme.typography.labelLarge
                     )
+                }
+            }
+        }
+
+        // Fallback 1: Base URL + Email / Password Login
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("email_login_card"),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { isEmailLoginExpanded = !isEmailLoginExpanded }
+                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Sign In with Email & Password",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Icon(
+                        imageVector = if (isEmailLoginExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                AnimatedVisibility(visible = isEmailLoginExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Fallback login when QR scanning is unavailable. Connects and provisions this device automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        OutlinedTextField(
+                            value = loginBaseUrl,
+                            onValueChange = {
+                                loginBaseUrl = it
+                                loginError = null
+                            },
+                            label = { Text("Server Base URL") },
+                            placeholder = { Text("https://www.zero-pay.tech") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("login_base_url_input"),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        OutlinedTextField(
+                            value = loginEmail,
+                            onValueChange = {
+                                loginEmail = it
+                                loginError = null
+                            },
+                            label = { Text("Account Email") },
+                            placeholder = { Text("merchant@yourdomain.com") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("login_email_input"),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        OutlinedTextField(
+                            value = loginPassword,
+                            onValueChange = {
+                                loginPassword = it
+                                loginError = null
+                            },
+                            label = { Text("Password") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("login_password_input"),
+                            shape = RoundedCornerShape(12.dp),
+                            visualTransformation = if (isLoginPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { isLoginPasswordVisible = !isLoginPasswordVisible }) {
+                                    Icon(
+                                        imageVector = if (isLoginPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (isLoginPasswordVisible) "Hide password" else "Show password"
+                                    )
+                                }
+                            }
+                        )
+
+                        if (loginError != null) {
+                            Text(
+                                text = loginError ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val base = loginBaseUrl.trim()
+                                val emailVal = loginEmail.trim()
+                                if (base.isBlank() || (!base.startsWith("http://") && !base.startsWith("https://"))) {
+                                    loginError = "Valid Base URL (http:// or https://) is required"
+                                    return@Button
+                                }
+                                if (emailVal.isBlank() || !emailVal.contains("@")) {
+                                    loginError = "Valid email address is required"
+                                    return@Button
+                                }
+                                if (loginPassword.isBlank()) {
+                                    loginError = "Password is required"
+                                    return@Button
+                                }
+                                loginError = null
+                                scope.launch {
+                                    val res = viewModel.loginWithEmailPassword(base, emailVal, loginPassword)
+                                    if (res.isSuccess) {
+                                        Toast.makeText(context, "Signed in & device connected!", Toast.LENGTH_SHORT).show()
+                                        onSetupComplete()
+                                    } else {
+                                        val msg = res.exceptionOrNull()?.message ?: "Sign-in failed"
+                                        loginError = msg
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            enabled = !isConnecting && !isTesting,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("login_submit_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            if (isConnecting) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Signing in...")
+                            } else {
+                                Text("Sign In & Connect Device", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         }

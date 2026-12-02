@@ -10,8 +10,11 @@ import com.example.data.model.CustomFilterRule
 import com.example.data.network.DispatchResult
 import com.example.data.network.WebhookDispatcher
 import com.example.util.ExtractedTransactionData
+import com.example.util.FilterEvaluation
+import com.example.util.SmsFilterAndParser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.UUID
 
 class SmsRepository(
     private val securePreferencesManager: SecurePreferencesManager,
@@ -25,6 +28,9 @@ class SmsRepository(
     val isWhitelistEnabled: StateFlow<Boolean> = securePreferencesManager.isWhitelistEnabled
     val ignoreKeywords: StateFlow<Set<String>> = securePreferencesManager.ignoreKeywords
     val customFilterRules: StateFlow<List<CustomFilterRule>> = securePreferencesManager.customFilterRules
+    val cleaningIntervalDays: StateFlow<Int> = securePreferencesManager.cleaningIntervalDays
+    val isAutoCleanEnabled: StateFlow<Boolean> = securePreferencesManager.isAutoCleanEnabled
+    val isCloudSyncEnabled: StateFlow<Boolean> = securePreferencesManager.isCloudSyncEnabled
 
     val allLogs: Flow<List<SmsLogEntity>> = database.smsLogDao().getAllLogs()
     val successCount: Flow<Int> = database.smsLogDao().getSuccessCount()
@@ -32,8 +38,22 @@ class SmsRepository(
 
     fun getConfig(): ConfigData = securePreferencesManager.readConfig()
 
-    fun saveConfig(webhookUrl: String, deviceToken: String, deviceId: String) {
-        securePreferencesManager.saveConfig(webhookUrl, deviceToken, deviceId)
+    fun saveConfig(
+        webhookUrl: String,
+        deviceToken: String,
+        deviceId: String,
+        deviceSecret: String = "",
+        baseUrl: String = "",
+        userEmail: String = ""
+    ) {
+        securePreferencesManager.saveConfig(
+            webhookUrl = webhookUrl,
+            deviceToken = deviceToken,
+            deviceId = deviceId,
+            deviceSecret = deviceSecret,
+            baseUrl = baseUrl,
+            userEmail = userEmail
+        )
     }
 
     fun parseAndSaveQrJson(qrJson: String): Result<ConfigData> {
@@ -47,37 +67,53 @@ class SmsRepository(
     suspend fun verifyAndConnect(
         webhookUrl: String,
         deviceToken: String,
-        deviceId: String = ""
+        deviceId: String = "",
+        deviceSecret: String = "",
+        baseUrl: String = "",
+        userEmail: String = ""
     ): DispatchResult {
         val trimmedUrl = webhookUrl.trim()
         val trimmedToken = deviceToken.trim()
         val trimmedDeviceId = deviceId.trim().ifBlank { "sim-gateway-01" }
+        val trimmedSecret = deviceSecret.trim()
+        val trimmedBase = baseUrl.trim()
 
-        if (trimmedUrl.isBlank()) {
-            return DispatchResult.Failure(code = null, errorMessage = "Webhook URL cannot be empty")
+        if (trimmedUrl.isBlank() && trimmedBase.isBlank()) {
+            return DispatchResult.Failure(code = null, errorMessage = "Webhook URL or Base URL cannot be empty")
         }
         if (trimmedToken.isBlank()) {
             return DispatchResult.Failure(code = null, errorMessage = "Device Token cannot be empty")
         }
 
+        val resolvedUrl = trimmedUrl.ifBlank { "${trimmedBase.trimEnd('/')}${ConfigData.DEFAULT_SMS_PATH}" }
         val testConfig = ConfigData(
-            webhookUrl = trimmedUrl,
+            webhookUrl = resolvedUrl,
             deviceToken = trimmedToken,
-            deviceId = trimmedDeviceId
+            deviceId = trimmedDeviceId,
+            deviceSecret = trimmedSecret,
+            baseUrl = trimmedBase,
+            userEmail = userEmail.trim()
         )
 
-        Log.d(TAG, "Triggering immediate handshake to ${testConfig.webhookUrl} with device ${testConfig.effectiveDeviceId}...")
+        Log.d(TAG, "Verifying gateway connectivity to ${testConfig.effectiveWebhookUrl} (device=${testConfig.effectiveDeviceId})")
         val handshakeResult = webhookDispatcher.testConnection(testConfig)
 
         return when (handshakeResult) {
             is DispatchResult.Success -> {
-                Log.d(TAG, "Handshake successful with HTTP ${handshakeResult.code}. Persisting verified configuration.")
-                saveConfig(trimmedUrl, trimmedToken, trimmedDeviceId)
+                Log.d(TAG, "Handshake successful (HTTP ${handshakeResult.code}). Persisting credentials.")
+                saveConfig(
+                    webhookUrl = resolvedUrl,
+                    deviceToken = trimmedToken,
+                    deviceId = trimmedDeviceId,
+                    deviceSecret = trimmedSecret,
+                    baseUrl = trimmedBase,
+                    userEmail = userEmail.trim()
+                )
                 handshakeResult
             }
             is DispatchResult.Failure -> {
-                Log.w(TAG, "Handshake rejected or failed: ${handshakeResult.errorMessage} (code: ${handshakeResult.code})")
-                val formattedMsg = if (handshakeResult.code in listOf(400, 401, 403, 404)) {
+                Log.w(TAG, "Handshake failed: ${handshakeResult.errorMessage} (code=${handshakeResult.code})")
+                val formattedMsg = if (handshakeResult.code in listOf(401, 403)) {
                     "Invalid Token or Server Rejected Pairing"
                 } else {
                     handshakeResult.errorMessage
@@ -99,8 +135,39 @@ class SmsRepository(
         return verifyAndConnect(
             webhookUrl = config.webhookUrl,
             deviceToken = config.deviceToken,
-            deviceId = config.deviceId
+            deviceId = config.deviceId,
+            deviceSecret = config.deviceSecret,
+            baseUrl = config.baseUrl,
+            userEmail = config.userEmail
         )
+    }
+
+    suspend fun loginWithEmailPassword(
+        baseUrl: String,
+        email: String,
+        password: String,
+        appVersion: String = ""
+    ): Result<ConfigData> {
+        val current = securePreferencesManager.readConfig()
+        val loginResult = webhookDispatcher.loginWithEmailPassword(
+            baseUrl = baseUrl,
+            email = email,
+            password = password,
+            existingDeviceId = current.deviceId,
+            appVersion = appVersion
+        )
+        if (loginResult.isSuccess) {
+            val cfg = loginResult.getOrThrow()
+            saveConfig(
+                webhookUrl = cfg.webhookUrl,
+                deviceToken = cfg.deviceToken,
+                deviceId = cfg.deviceId,
+                deviceSecret = cfg.deviceSecret,
+                baseUrl = cfg.baseUrl,
+                userEmail = cfg.userEmail
+            )
+        }
+        return loginResult
     }
 
     fun readLastScannedPayload(): String = securePreferencesManager.readLastScannedPayload()
@@ -121,33 +188,17 @@ class SmsRepository(
         securePreferencesManager.setAllSenders(senders)
     }
 
-    fun addSender(sender: String): Boolean {
-        return securePreferencesManager.addSender(sender)
-    }
+    fun addSender(sender: String): Boolean = securePreferencesManager.addSender(sender)
+    fun removeSender(sender: String) = securePreferencesManager.removeSender(sender)
+    fun setForwardingActive(active: Boolean) = securePreferencesManager.setForwardingActive(active)
+    fun setWhitelistEnabled(enabled: Boolean) = securePreferencesManager.setWhitelistEnabled(enabled)
+    fun addIgnoreKeyword(keyword: String): Boolean = securePreferencesManager.addIgnoreKeyword(keyword)
+    fun removeIgnoreKeyword(keyword: String) = securePreferencesManager.removeIgnoreKeyword(keyword)
+    fun isSenderAllowed(sender: String): Boolean = securePreferencesManager.isSenderAllowed(sender)
 
-    fun removeSender(sender: String) {
-        securePreferencesManager.removeSender(sender)
-    }
-
-    fun setForwardingActive(active: Boolean) {
-        securePreferencesManager.setForwardingActive(active)
-    }
-
-    fun setWhitelistEnabled(enabled: Boolean) {
-        securePreferencesManager.setWhitelistEnabled(enabled)
-    }
-
-    fun addIgnoreKeyword(keyword: String): Boolean {
-        return securePreferencesManager.addIgnoreKeyword(keyword)
-    }
-
-    fun removeIgnoreKeyword(keyword: String) {
-        securePreferencesManager.removeIgnoreKeyword(keyword)
-    }
-
-    fun isSenderAllowed(sender: String): Boolean {
-        return securePreferencesManager.isSenderAllowed(sender)
-    }
+    fun setCleaningIntervalDays(days: Int) = securePreferencesManager.setCleaningIntervalDays(days)
+    fun setAutoCleanEnabled(enabled: Boolean) = securePreferencesManager.setAutoCleanEnabled(enabled)
+    fun setCloudSyncEnabled(enabled: Boolean) = securePreferencesManager.setCloudSyncEnabled(enabled)
 
     fun getCustomFilterRules(): List<CustomFilterRule> = securePreferencesManager.getCustomFilterRules()
     fun saveCustomFilterRules(rules: List<CustomFilterRule>) = securePreferencesManager.saveCustomFilterRules(rules)
@@ -157,8 +208,25 @@ class SmsRepository(
     fun toggleCustomFilterRule(ruleId: String, enabled: Boolean) = securePreferencesManager.toggleCustomFilterRule(ruleId, enabled)
 
     suspend fun cleanOldLogs(olderThanDays: Int): Int {
-        val cutoffMillis = System.currentTimeMillis() - (olderThanDays.toLong() * 24L * 60L * 60L * 1000L)
+        val clamped = olderThanDays.coerceIn(1, 90)
+        val cutoffMillis = System.currentTimeMillis() - (clamped.toLong() * 24L * 60L * 60L * 1000L)
         return database.smsLogDao().deleteLogsOlderThan(cutoffMillis)
+    }
+
+    suspend fun runAutoCleanupIfDue(): Int {
+        if (!securePreferencesManager.isAutoCleanEnabled()) return 0
+        val now = System.currentTimeMillis()
+        val lastRun = securePreferencesManager.getLastAutoCleanMillis()
+        val twelveHoursMs = 12L * 60L * 60L * 1000L
+        if (now - lastRun < twelveHoursMs) return 0
+
+        val days = securePreferencesManager.getCleaningIntervalDays()
+        val deleted = cleanOldLogs(days)
+        securePreferencesManager.setLastAutoCleanMillis(now)
+        if (deleted > 0) {
+            Log.d(TAG, "Auto-cleaned $deleted SMS logs older than $days days")
+        }
+        return deleted
     }
 
     suspend fun clearLogs() {
@@ -174,11 +242,23 @@ class SmsRepository(
         return webhookDispatcher.testConnection(config)
     }
 
+    suspend fun sendCloudHeartbeat(
+        batteryLevel: Int? = null,
+        isCharging: Boolean? = null,
+        networkType: String? = null
+    ): DispatchResult {
+        val config = securePreferencesManager.readConfig()
+        if (!config.isConfigured || !securePreferencesManager.isCloudSyncEnabled()) {
+            return DispatchResult.Failure(code = null, errorMessage = "Cloud sync disabled or unpaired")
+        }
+        return webhookDispatcher.sendHeartbeat(config, batteryLevel, isCharging, networkType)
+    }
+
     suspend fun logIgnoredSms(
         sender: String,
         messageBody: String,
-        simSlot: String = "SIM_1",
-        reason: String = "Filtered: Not a valid financial transaction (Promotional/OTP)"
+        simSlot: String = "SLOT_1",
+        reason: String = "Filtered"
     ): SmsLogEntity {
         val isoTimestamp = WebhookDispatcher.getCurrentIsoTimestamp()
         val config = securePreferencesManager.readConfig()
@@ -186,22 +266,14 @@ class SmsRepository(
             sender = sender,
             messageBody = messageBody,
             timestamp = isoTimestamp,
-            simSlot = simSlot,
-            deviceId = config.deviceId.ifBlank { "NOT_SET" },
-            status = "Status: Ignored (Promotional/OTP)",
+            simSlot = WebhookDispatcher.normalizeSimSlot(simSlot),
+            deviceId = config.effectiveDeviceId,
+            status = "FILTERED",
             httpCode = null,
             errorMessage = reason
         )
         database.smsLogDao().insertLog(ignoredLog)
         return ignoredLog
-    }
-
-    suspend fun logIgnoredPromoOrOtp(
-        sender: String,
-        messageBody: String,
-        simSlot: String = "SIM_1"
-    ): SmsLogEntity {
-        return logIgnoredSms(sender, messageBody, simSlot, "Filtered: Not a valid financial transaction (Promotional/OTP)")
     }
 
     fun isNetworkConnected(): Boolean {
@@ -221,173 +293,158 @@ class SmsRepository(
         }
     }
 
-    suspend fun performSilentHandshake(config: ConfigData): Boolean {
-        return try {
-            Log.d(TAG, "Auto-Handshake: verifying lightweight connectivity for device ${config.effectiveDeviceId}")
-            val pingResult = webhookDispatcher.testConnection(config)
-            pingResult is DispatchResult.Success
-        } catch (e: Exception) {
-            Log.w(TAG, "Silent auto-handshake ping non-fatal notice: ${e.message}")
-            false
-        }
-    }
-
     suspend fun processIncomingSms(
         sender: String,
         messageBody: String,
-        simSlot: String = "SIM_1",
+        simSlot: String = "SLOT_1",
         cleanData: ExtractedTransactionData? = null
     ): DispatchResult {
         val isoTimestamp = WebhookDispatcher.getCurrentIsoTimestamp()
+        val normalizedSimSlot = WebhookDispatcher.normalizeSimSlot(simSlot)
+        val deviceMessageId = "sms_${UUID.randomUUID()}"
         var config = securePreferencesManager.readConfig()
         val effectiveDeviceId = config.effectiveDeviceId
 
-        // Auto-Repair pairing state: if credentials exist but deviceId is blank, synchronize it
         if (config.deviceId.isBlank() && config.isConfigured) {
-            Log.d(TAG, "Auto-repairing pairing state with effective deviceId: $effectiveDeviceId")
-            securePreferencesManager.saveConfig(config.webhookUrl, config.deviceToken, effectiveDeviceId)
+            securePreferencesManager.saveConfig(
+                webhookUrl = config.webhookUrl,
+                deviceToken = config.deviceToken,
+                deviceId = effectiveDeviceId,
+                deviceSecret = config.deviceSecret,
+                baseUrl = config.baseUrl,
+                userEmail = config.userEmail
+            )
             config = securePreferencesManager.readConfig()
         }
 
-        // 1. Bypass False "Not Paired" Blocking:
-        // Only if BOTH webhookUrl and deviceToken are completely absent is it truly not paired
+        // 1. Check pairing
         if (config.deviceToken.isBlank() && config.webhookUrl.isBlank()) {
             Log.w(TAG, "No credentials configured. Logging as Failed: Not Paired")
-            val unpairedLog = SmsLogEntity(
-                sender = sender,
-                messageBody = messageBody,
-                timestamp = isoTimestamp,
-                simSlot = simSlot,
-                deviceId = "NOT_PAIRED",
-                status = "Failed: Not Paired",
-                httpCode = null,
-                errorMessage = "Failed: Not Paired"
+            database.smsLogDao().insertLog(
+                SmsLogEntity(
+                    sender = sender,
+                    messageBody = messageBody,
+                    timestamp = isoTimestamp,
+                    simSlot = normalizedSimSlot,
+                    deviceId = "NOT_PAIRED",
+                    status = "Failed: Not Paired",
+                    httpCode = null,
+                    errorMessage = "Failed: Not Paired",
+                    deviceMessageId = deviceMessageId
+                )
             )
-            database.smsLogDao().insertLog(unpairedLog)
             return DispatchResult.Failure(code = null, errorMessage = "Failed: Not Paired")
         }
 
-        // 2. Check if message contains any ignore keyword
+        // 2. Check ignore keywords
         if (securePreferencesManager.containsIgnoreKeyword(messageBody)) {
             Log.d(TAG, "SMS contains ignored keyword, logging filtered: $sender")
-            val ignoredLog = SmsLogEntity(
-                sender = sender,
-                messageBody = messageBody,
-                timestamp = isoTimestamp,
-                simSlot = simSlot,
-                deviceId = effectiveDeviceId,
-                status = "FILTERED",
-                errorMessage = "Message contains ignored keyword"
+            database.smsLogDao().insertLog(
+                SmsLogEntity(
+                    sender = sender,
+                    messageBody = messageBody,
+                    timestamp = isoTimestamp,
+                    simSlot = normalizedSimSlot,
+                    deviceId = effectiveDeviceId,
+                    status = "FILTERED",
+                    errorMessage = "Message contains ignored keyword",
+                    deviceMessageId = deviceMessageId
+                )
             )
-            database.smsLogDao().insertLog(ignoredLog)
             return DispatchResult.Failure(code = null, errorMessage = "Contains ignored keyword")
         }
 
-        // 3. Check if forwarding service is paused
-        val isForwarding = securePreferencesManager.isForwardingActive()
-        if (!isForwarding) {
-            Log.d(TAG, "Forwarding paused by user, ignoring SMS from: $sender")
-            val pausedLog = SmsLogEntity(
-                sender = sender,
-                messageBody = messageBody,
-                timestamp = isoTimestamp,
-                simSlot = simSlot,
-                deviceId = effectiveDeviceId,
-                status = "PAUSED",
-                errorMessage = "Forwarding is turned off in app settings"
+        // 3. Check if forwarding is paused
+        if (!securePreferencesManager.isForwardingActive()) {
+            Log.d(TAG, "Forwarding paused by user, logging paused SMS from: $sender")
+            database.smsLogDao().insertLog(
+                SmsLogEntity(
+                    sender = sender,
+                    messageBody = messageBody,
+                    timestamp = isoTimestamp,
+                    simSlot = normalizedSimSlot,
+                    deviceId = effectiveDeviceId,
+                    status = "PAUSED",
+                    errorMessage = "Forwarding is turned off in app settings",
+                    deviceMessageId = deviceMessageId
+                )
             )
-            database.smsLogDao().insertLog(pausedLog)
             return DispatchResult.Failure(code = null, errorMessage = "Forwarding paused")
         }
 
-        // 4. Check if sender matches whitelist validation
-        val isAllowed = securePreferencesManager.isSenderAllowed(sender)
-        if (!isAllowed) {
+        // 4. Check sender whitelist (only blocks when user explicitly enabled strict whitelist)
+        if (!securePreferencesManager.isSenderAllowed(sender)) {
             Log.d(TAG, "Sender '$sender' not in allowed senders list. Logging filtered.")
-            val filteredLog = SmsLogEntity(
-                sender = sender,
-                messageBody = messageBody,
-                timestamp = isoTimestamp,
-                simSlot = simSlot,
-                deviceId = effectiveDeviceId,
-                status = "FILTERED",
-                errorMessage = "Sender not in allowed senders list"
+            database.smsLogDao().insertLog(
+                SmsLogEntity(
+                    sender = sender,
+                    messageBody = messageBody,
+                    timestamp = isoTimestamp,
+                    simSlot = normalizedSimSlot,
+                    deviceId = effectiveDeviceId,
+                    status = "FILTERED",
+                    errorMessage = "Sender not in allowed senders list",
+                    deviceMessageId = deviceMessageId
+                )
             )
-            database.smsLogDao().insertLog(filteredLog)
             return DispatchResult.Failure(code = null, errorMessage = "Sender not allowed")
         }
 
-        // 5. If webhookUrl is missing but token exists, fallback to queued retry state rather than dropping
-        if (config.webhookUrl.isBlank()) {
-            Log.w(TAG, "Webhook URL missing but device token exists. Queuing SMS for retry.")
-            val queuedLog = SmsLogEntity(
-                sender = sender,
-                messageBody = messageBody,
-                timestamp = isoTimestamp,
-                simSlot = simSlot,
-                deviceId = effectiveDeviceId,
-                status = "RETRY",
-                errorMessage = "Webhook URL not configured - SMS queued for retry"
-            )
-            database.smsLogDao().insertLog(queuedLog)
-            return DispatchResult.Failure(code = null, errorMessage = "Webhook URL missing - queued for retry")
-        }
-
-        // 6. Connectivity Verification: If offline, immediately queue for retry rather than hanging or dropping
+        // 5. If offline, queue immediately for durable background retry
         if (!isNetworkConnected()) {
-            Log.w(TAG, "Device is offline. Queuing incoming transaction SMS for background retry.")
-            val offlineLog = SmsLogEntity(
-                sender = sender,
-                messageBody = messageBody,
-                timestamp = isoTimestamp,
-                simSlot = simSlot,
-                deviceId = effectiveDeviceId,
-                status = "RETRY",
-                errorMessage = "Device offline (No internet connection) - SMS queued for retry"
+            Log.w(TAG, "Device offline. Queuing incoming SMS for background retry.")
+            database.smsLogDao().insertLog(
+                SmsLogEntity(
+                    sender = sender,
+                    messageBody = messageBody,
+                    timestamp = isoTimestamp,
+                    simSlot = normalizedSimSlot,
+                    deviceId = effectiveDeviceId,
+                    status = "RETRY",
+                    errorMessage = "Device offline - queued for retry",
+                    deviceMessageId = deviceMessageId
+                )
             )
-            database.smsLogDao().insertLog(offlineLog)
             return DispatchResult.Failure(code = null, errorMessage = "Device offline - queued for retry")
         }
 
-        // 7. Auto-Handshake / Silent Re-Pairing:
-        // Lightweight token validation attempt; does not block core forwarding if handshake server ping varies
-        performSilentHandshake(config)
-
-        // 8. Dispatch to webhook with Authorization: Bearer <deviceToken>
+        // 6. Dispatch directly to server gateway/webhook (no redundant per-SMS PING)
         val result = webhookDispatcher.dispatchSms(
             config = config,
             sender = sender,
             messageBody = messageBody,
-            simSlot = simSlot,
+            simSlot = normalizedSimSlot,
             isoTimestamp = isoTimestamp,
-            cleanData = cleanData
+            cleanData = cleanData,
+            deviceMessageId = deviceMessageId
         )
 
-        // 9. Log result into Room database
+        // 7. Persist result into Room DB
         val logEntity = when (result) {
             is DispatchResult.Success -> SmsLogEntity(
                 sender = sender,
                 messageBody = messageBody,
                 timestamp = isoTimestamp,
-                simSlot = simSlot,
+                simSlot = normalizedSimSlot,
                 deviceId = effectiveDeviceId,
                 status = "SUCCESS",
                 httpCode = result.code,
-                errorMessage = null
+                errorMessage = null,
+                deviceMessageId = deviceMessageId
             )
             is DispatchResult.Failure -> {
-                // If network failure / connection error, fallback to queued retry state
-                val isNetworkError = result.code == null
-                val status = if (isNetworkError) "RETRY" else "FAILED"
+                val shouldQueueRetry = result.code == null || result.code >= 500 || result.code == 429
+                val status = if (shouldQueueRetry) "RETRY" else "FAILED"
                 SmsLogEntity(
                     sender = sender,
                     messageBody = messageBody,
                     timestamp = isoTimestamp,
-                    simSlot = simSlot,
+                    simSlot = normalizedSimSlot,
                     deviceId = effectiveDeviceId,
                     status = status,
                     httpCode = result.code,
-                    errorMessage = if (isNetworkError) "Network error (queued for retry): ${result.errorMessage}" else result.errorMessage
+                    errorMessage = if (shouldQueueRetry) "Queued for retry: ${result.errorMessage}" else result.errorMessage,
+                    deviceMessageId = deviceMessageId
                 )
             }
         }
@@ -402,12 +459,23 @@ class SmsRepository(
             return DispatchResult.Failure(code = null, errorMessage = "Zero Pay webhook not configured yet")
         }
 
+        val optionalCleanData = when (
+            val eval = SmsFilterAndParser.evaluateSms(log.sender, log.messageBody, getCustomFilterRules())
+        ) {
+            is FilterEvaluation.Allowed -> eval.data
+            else -> null
+        }
+
+        val resolvedMsgId = log.deviceMessageId?.ifBlank { null } ?: "sms_log_${log.id}"
+
         val result = webhookDispatcher.dispatchSms(
             config = config,
             sender = log.sender,
             messageBody = log.messageBody,
-            simSlot = log.simSlot,
-            isoTimestamp = log.timestamp
+            simSlot = WebhookDispatcher.normalizeSimSlot(log.simSlot),
+            isoTimestamp = log.timestamp,
+            cleanData = optionalCleanData,
+            deviceMessageId = resolvedMsgId
         )
 
         when (result) {
@@ -415,7 +483,8 @@ class SmsRepository(
                 database.smsLogDao().updateLogStatus(log.id, "SUCCESS", result.code, null)
             }
             is DispatchResult.Failure -> {
-                val newStatus = if (result.code == null) "RETRY" else "FAILED"
+                val shouldQueueRetry = result.code == null || result.code >= 500 || result.code == 429
+                val newStatus = if (shouldQueueRetry) "RETRY" else "FAILED"
                 database.smsLogDao().updateLogStatus(log.id, newStatus, result.code, result.errorMessage)
             }
         }

@@ -218,7 +218,9 @@ class QrCodeAnalyzer(
                 val normalized = raw.replace("\\\"", "\"").replace("\\/", "/")
 
                 var extractedWebhookUrl = ""
+                var extractedBaseUrl = ""
                 var extractedDeviceToken = ""
+                var extractedDeviceSecret = ""
                 var extractedDeviceId = ""
 
                 // 4. Try parsing as JSON if braces are present
@@ -235,15 +237,27 @@ class QrCodeAnalyzer(
                             .ifBlank { json.optString("endpoint", "") }
                             .trim()
 
+                        extractedBaseUrl = json.optString("baseUrl", "")
+                            .ifBlank { json.optString("base_url", "") }
+                            .ifBlank { json.optString("serverUrl", "") }
+                            .ifBlank { json.optString("server_url", "") }
+                            .trim()
+
                         extractedDeviceToken = json.optString("deviceToken", "")
                             .ifBlank { json.optString("device_token", "") }
-                            .ifBlank { json.optString("deviceSecret", "") }
-                            .ifBlank { json.optString("device_secret", "") }
                             .ifBlank { json.optString("token", "") }
-                            .ifBlank { json.optString("secret", "") }
                             .ifBlank { json.optString("apiKey", "") }
                             .ifBlank { json.optString("api_key", "") }
                             .trim()
+
+                        extractedDeviceSecret = json.optString("deviceSecret", "")
+                            .ifBlank { json.optString("device_secret", "") }
+                            .ifBlank { json.optString("secret", "") }
+                            .trim()
+
+                        if (extractedDeviceToken.isBlank() && extractedDeviceSecret.isNotBlank()) {
+                            extractedDeviceToken = extractedDeviceSecret
+                        }
 
                         extractedDeviceId = json.optString("deviceId", "")
                             .ifBlank { json.optString("device_id", "") }
@@ -259,9 +273,20 @@ class QrCodeAnalyzer(
                     val urlRegex = """(?i)["']?(?:webhookUrl|webhook_url|url|endpoint)["']?\s*[:=]\s*["']([^"'\s}]+)["']""".toRegex()
                     extractedWebhookUrl = urlRegex.find(normalized)?.groupValues?.get(1)?.trim().orEmpty()
                 }
+                if (extractedBaseUrl.isBlank()) {
+                    val baseRegex = """(?i)["']?(?:baseUrl|base_url|serverUrl|server_url)["']?\s*[:=]\s*["']([^"'\s}]+)["']""".toRegex()
+                    extractedBaseUrl = baseRegex.find(normalized)?.groupValues?.get(1)?.trim().orEmpty()
+                }
                 if (extractedDeviceToken.isBlank()) {
-                    val tokenRegex = """(?i)["']?(?:deviceToken|device_token|deviceSecret|device_secret|token|secret|apiKey|api_key)["']?\s*[:=]\s*["']([^"'\s,}]+)["']""".toRegex()
+                    val tokenRegex = """(?i)["']?(?:deviceToken|device_token|token|apiKey|api_key)["']?\s*[:=]\s*["']([^"'\s,}]+)["']""".toRegex()
                     extractedDeviceToken = tokenRegex.find(normalized)?.groupValues?.get(1)?.trim().orEmpty()
+                }
+                if (extractedDeviceSecret.isBlank()) {
+                    val secretRegex = """(?i)["']?(?:deviceSecret|device_secret|secret)["']?\s*[:=]\s*["']([^"'\s,}]+)["']""".toRegex()
+                    extractedDeviceSecret = secretRegex.find(normalized)?.groupValues?.get(1)?.trim().orEmpty()
+                }
+                if (extractedDeviceToken.isBlank() && extractedDeviceSecret.isNotBlank()) {
+                    extractedDeviceToken = extractedDeviceSecret
                 }
                 if (extractedDeviceId.isBlank()) {
                     val idRegex = """(?i)["']?(?:deviceId|device_id|id)["']?\s*[:=]\s*["']([^"'\s,}]+)["']""".toRegex()
@@ -269,7 +294,7 @@ class QrCodeAnalyzer(
                 }
 
                 // 6. Direct HTTP(S) URL extraction (e.g. if raw string is or contains a URL)
-                if (extractedWebhookUrl.isBlank()) {
+                if (extractedWebhookUrl.isBlank() && extractedBaseUrl.isBlank()) {
                     val directUrlRegex = """(https?://[^\s"'<>{}]+)""".toRegex()
                     val match = directUrlRegex.find(normalized)
                     if (match != null) {
@@ -277,10 +302,15 @@ class QrCodeAnalyzer(
                         if (extractedDeviceToken.isBlank()) {
                             extractedDeviceToken = extractQueryParam(fullUrl, "deviceToken")
                                 .ifBlank { extractQueryParam(fullUrl, "token") }
-                                .ifBlank { extractQueryParam(fullUrl, "deviceSecret") }
-                                .ifBlank { extractQueryParam(fullUrl, "secret") }
                                 .ifBlank { extractQueryParam(fullUrl, "apiKey") }
                                 .ifBlank { extractQueryParam(fullUrl, "api_key") }
+                        }
+                        if (extractedDeviceSecret.isBlank()) {
+                            extractedDeviceSecret = extractQueryParam(fullUrl, "deviceSecret")
+                                .ifBlank { extractQueryParam(fullUrl, "secret") }
+                        }
+                        if (extractedDeviceToken.isBlank() && extractedDeviceSecret.isNotBlank()) {
+                            extractedDeviceToken = extractedDeviceSecret
                         }
                         if (extractedDeviceId.isBlank()) {
                             extractedDeviceId = extractQueryParam(fullUrl, "deviceId")
@@ -289,6 +319,11 @@ class QrCodeAnalyzer(
                         }
                         extractedWebhookUrl = fullUrl.substringBefore('?').substringBefore('#').trim()
                     }
+                }
+
+                // Derive webhookUrl from baseUrl if only baseUrl was provided
+                if (extractedWebhookUrl.isBlank() && extractedBaseUrl.isNotBlank()) {
+                    extractedWebhookUrl = "${extractedBaseUrl.trimEnd('/')}${ConfigData.DEFAULT_SMS_PATH}"
                 }
 
                 // 7. Extract deviceId pattern (e.g. dev_ec7afd5636d8a76c) if not yet resolved
@@ -315,13 +350,21 @@ class QrCodeAnalyzer(
                 }
 
                 if (extractedWebhookUrl.isBlank()) {
-                    return Result.failure(IllegalArgumentException("Webhook URL could not be detected in payload"))
+                    return Result.failure(IllegalArgumentException("Webhook URL or Base URL could not be detected in payload"))
                 }
                 if (extractedDeviceToken.isBlank()) {
                     return Result.failure(IllegalArgumentException("Device Token could not be detected in payload"))
                 }
 
-                Result.success(ConfigData(extractedWebhookUrl.trim(), extractedDeviceToken.trim(), extractedDeviceId.trim()))
+                Result.success(
+                    ConfigData(
+                        webhookUrl = extractedWebhookUrl.trim(),
+                        deviceToken = extractedDeviceToken.trim(),
+                        deviceId = extractedDeviceId.trim(),
+                        deviceSecret = extractedDeviceSecret.trim(),
+                        baseUrl = extractedBaseUrl.trim()
+                    )
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to parse QR JSON: ${e.message}", e)
                 Result.failure(IllegalArgumentException("Invalid QR/JSON: ${e.localizedMessage ?: "Unable to parse credentials"}"))

@@ -26,6 +26,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isWhitelistEnabled: StateFlow<Boolean> = repository.isWhitelistEnabled
     val ignoreKeywords: StateFlow<Set<String>> = repository.ignoreKeywords
     val customFilterRules: StateFlow<List<CustomFilterRule>> = repository.customFilterRules
+    val cleaningIntervalDays: StateFlow<Int> = repository.cleaningIntervalDays
+    val isAutoCleanEnabled: StateFlow<Boolean> = repository.isAutoCleanEnabled
+    val isCloudSyncEnabled: StateFlow<Boolean> = repository.isCloudSyncEnabled
 
     val logs: StateFlow<List<SmsLogEntity>> = repository.allLogs.stateIn(
         scope = viewModelScope,
@@ -100,18 +103,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun connectAndHandshake(
         webhookUrl: String,
         deviceToken: String,
-        deviceId: String
+        deviceId: String,
+        deviceSecret: String = "",
+        baseUrl: String = ""
     ): DispatchResult {
         _isConnecting.value = true
         _connectionError.value = null
         _testStatus.value = "Verifying pairing with server..."
         try {
-            val result = repository.verifyAndConnect(webhookUrl, deviceToken, deviceId)
+            val result = repository.verifyAndConnect(
+                webhookUrl = webhookUrl,
+                deviceToken = deviceToken,
+                deviceId = deviceId,
+                deviceSecret = deviceSecret,
+                baseUrl = baseUrl
+            )
             when (result) {
                 is DispatchResult.Success -> {
                     _testStatus.value = "Paired successfully with Zero Pay! (HTTP ${result.code})"
                     _lastError.value = null
                     _connectionError.value = null
+                    if (repository.isForwardingActive.value) {
+                        SmsForwarderService.start(getApplication())
+                    }
                 }
                 is DispatchResult.Failure -> {
                     val errorMsg = result.errorMessage
@@ -145,6 +159,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _testStatus.value = "Paired successfully with Zero Pay! (HTTP ${result.code})"
                     _lastError.value = null
                     _connectionError.value = null
+                    if (repository.isForwardingActive.value) {
+                        SmsForwarderService.start(getApplication())
+                    }
                 }
                 is DispatchResult.Failure -> {
                     val errorMsg = result.errorMessage
@@ -165,9 +182,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveConfigManual(webhookUrl: String, deviceToken: String, deviceId: String) {
-        repository.saveConfig(webhookUrl, deviceToken, deviceId)
+    suspend fun loginWithEmailPassword(
+        baseUrl: String,
+        email: String,
+        password: String
+    ): Result<ConfigData> {
+        _isConnecting.value = true
+        _connectionError.value = null
+        _testStatus.value = "Signing in to Zero Pay server..."
+        return try {
+            val result = repository.loginWithEmailPassword(
+                baseUrl = baseUrl,
+                email = email,
+                password = password,
+                appVersion = com.example.BuildConfig.VERSION_NAME
+            )
+            if (result.isSuccess) {
+                _testStatus.value = "Signed in & paired successfully!"
+                _lastError.value = null
+                _connectionError.value = null
+                if (repository.isForwardingActive.value) {
+                    SmsForwarderService.start(getApplication())
+                }
+            } else {
+                val msg = result.exceptionOrNull()?.message ?: "Sign-in failed"
+                _testStatus.value = msg
+                _lastError.value = msg
+                _connectionError.value = msg
+            }
+            result
+        } catch (e: Exception) {
+            val msg = e.localizedMessage ?: "Sign-in error"
+            _testStatus.value = msg
+            _lastError.value = msg
+            _connectionError.value = msg
+            Result.failure(e)
+        } finally {
+            _isConnecting.value = false
+        }
+    }
+
+    fun saveConfigManual(
+        webhookUrl: String,
+        deviceToken: String,
+        deviceId: String,
+        deviceSecret: String = "",
+        baseUrl: String = ""
+    ) {
+        repository.saveConfig(
+            webhookUrl = webhookUrl,
+            deviceToken = deviceToken,
+            deviceId = deviceId,
+            deviceSecret = deviceSecret,
+            baseUrl = baseUrl
+        )
         _testStatus.value = "Settings saved successfully"
+    }
+
+    fun setCleaningIntervalDays(days: Int) {
+        repository.setCleaningIntervalDays(days)
+    }
+
+    fun setAutoCleanEnabled(enabled: Boolean) {
+        repository.setAutoCleanEnabled(enabled)
+    }
+
+    fun setCloudSyncEnabled(enabled: Boolean) {
+        repository.setCloudSyncEnabled(enabled)
+        if (enabled) {
+            viewModelScope.launch {
+                repository.sendCloudHeartbeat()
+            }
+        }
     }
 
     fun clearConfig() {

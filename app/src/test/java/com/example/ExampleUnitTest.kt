@@ -19,11 +19,9 @@ class ExampleUnitTest {
     val defaults = PredefinedSenders.DEFAULT_ENABLED_IDS
     assertTrue(defaults.contains("bKash"))
     assertTrue(defaults.contains("Nagad"))
-    assertEquals(2, defaults.size)
-
-    assertFalse(defaults.contains("16216"))
-    assertFalse(defaults.contains("BRACBANK"))
-    assertFalse(defaults.contains("TallyKhata"))
+    assertTrue(defaults.contains("16216"))
+    assertTrue(defaults.contains("BRACBANK"))
+    assertEquals(PredefinedSenders.ALL.size, defaults.size)
   }
 
   @Test
@@ -320,13 +318,16 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun testDeviceTokenSecretEquivalence() {
+  fun testDeviceTokenAndOptionalHmacSecret() {
     val config = com.example.data.model.ConfigData(
-      webhookUrl = "https://zeropay.example.com/webhook",
-      deviceToken = "tok_abc"
+      webhookUrl = "https://zeropay.example.com/api/v1/gateway/sms",
+      deviceToken = "tok_abc",
+      deviceSecret = "sec_xyz"
     )
-    assertEquals("tok_abc", config.deviceSecret)
     assertEquals("tok_abc", config.deviceToken)
+    assertEquals("sec_xyz", config.deviceSecret)
+    val sig = com.example.data.network.WebhookDispatcher.generateHmacSignatureHeader("{\"test\":1}", config.deviceSecret)
+    assertTrue(sig != null && sig.startsWith("t=") && sig.contains(",v1="))
   }
 
   @Test
@@ -579,8 +580,15 @@ class ExampleUnitTest {
         deviceToken = "test_token_123",
         deviceId = "dev_01"
     )
-    assertEquals("https://www.zero-pay.tech/api/v1/webhook", blankConfig.effectiveWebhookUrl)
+    assertEquals("https://www.zero-pay.tech/api/v1/gateway/sms", blankConfig.effectiveWebhookUrl)
     assertTrue(blankConfig.isConfigured)
+
+    val baseOnlyConfig = com.example.data.model.ConfigData(
+        webhookUrl = "",
+        baseUrl = "https://custom.site/",
+        deviceToken = "test_token_123"
+    )
+    assertEquals("https://custom.site/api/v1/gateway/sms", baseOnlyConfig.effectiveWebhookUrl)
 
     val customConfig = com.example.data.model.ConfigData(
         webhookUrl = "https://custom.site/api/webhook",

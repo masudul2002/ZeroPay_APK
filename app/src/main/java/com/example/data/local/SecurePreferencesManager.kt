@@ -11,7 +11,6 @@ import com.example.data.model.PredefinedSenders
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONObject
 
 class SecurePreferencesManager(private val context: Context) {
 
@@ -58,29 +57,70 @@ class SecurePreferencesManager(private val context: Context) {
     private val _customFilterRules = MutableStateFlow(getCustomFilterRules())
     val customFilterRules: StateFlow<List<CustomFilterRule>> = _customFilterRules.asStateFlow()
 
+    private val _cleaningIntervalDays = MutableStateFlow(getCleaningIntervalDays())
+    val cleaningIntervalDays: StateFlow<Int> = _cleaningIntervalDays.asStateFlow()
+
+    private val _isAutoCleanEnabled = MutableStateFlow(isAutoCleanEnabled())
+    val isAutoCleanEnabled: StateFlow<Boolean> = _isAutoCleanEnabled.asStateFlow()
+
+    private val _isCloudSyncEnabled = MutableStateFlow(isCloudSyncEnabled())
+    val isCloudSyncEnabled: StateFlow<Boolean> = _isCloudSyncEnabled.asStateFlow()
+
     fun readConfig(): ConfigData {
         val webhookUrl = securePrefs.getString(KEY_WEBHOOK_URL, "").orEmpty()
         val deviceToken = (securePrefs.getString(KEY_DEVICE_TOKEN, null)
             ?: securePrefs.getString(KEY_DEVICE_SECRET, "")).orEmpty()
+        val deviceSecret = securePrefs.getString(KEY_DEVICE_SECRET, "").orEmpty()
+        val baseUrl = securePrefs.getString(KEY_BASE_URL, "").orEmpty()
+        val userEmail = securePrefs.getString(KEY_USER_EMAIL, "").orEmpty()
         var deviceId = securePrefs.getString(KEY_DEVICE_ID, "").orEmpty()
         if (deviceId.isBlank() && webhookUrl.isNotBlank() && deviceToken.isNotBlank()) {
             deviceId = "sim-gateway-01"
             securePrefs.edit().putString(KEY_DEVICE_ID, deviceId).apply()
         }
-        return ConfigData(webhookUrl = webhookUrl, deviceToken = deviceToken, deviceId = deviceId)
+        return ConfigData(
+            webhookUrl = webhookUrl,
+            deviceToken = deviceToken,
+            deviceId = deviceId,
+            deviceSecret = deviceSecret,
+            baseUrl = baseUrl,
+            userEmail = userEmail
+        )
     }
 
-    fun saveConfig(webhookUrl: String, deviceToken: String, deviceId: String) {
+    fun saveConfig(
+        webhookUrl: String,
+        deviceToken: String,
+        deviceId: String,
+        deviceSecret: String = "",
+        baseUrl: String = "",
+        userEmail: String = ""
+    ) {
+        val current = readConfig()
+        val resolvedWebhook = webhookUrl.trim()
+        val resolvedToken = deviceToken.trim()
+        val resolvedSecret = deviceSecret.trim().ifBlank { current.deviceSecret }
+        val resolvedBase = baseUrl.trim().ifBlank { current.baseUrl }
+        val resolvedEmail = userEmail.trim().ifBlank { current.userEmail }
         val resolvedDeviceId = deviceId.trim().ifBlank {
-            if (webhookUrl.isNotBlank() && deviceToken.isNotBlank()) "sim-gateway-01" else ""
+            if (resolvedWebhook.isNotBlank() && resolvedToken.isNotBlank()) "sim-gateway-01" else ""
         }
         securePrefs.edit()
-            .putString(KEY_WEBHOOK_URL, webhookUrl.trim())
-            .putString(KEY_DEVICE_TOKEN, deviceToken.trim())
-            .putString(KEY_DEVICE_SECRET, deviceToken.trim())
+            .putString(KEY_WEBHOOK_URL, resolvedWebhook)
+            .putString(KEY_DEVICE_TOKEN, resolvedToken)
+            .putString(KEY_DEVICE_SECRET, resolvedSecret)
             .putString(KEY_DEVICE_ID, resolvedDeviceId)
+            .putString(KEY_BASE_URL, resolvedBase)
+            .putString(KEY_USER_EMAIL, resolvedEmail)
             .apply()
-        _configState.value = ConfigData(webhookUrl.trim(), deviceToken.trim(), resolvedDeviceId)
+        _configState.value = ConfigData(
+            webhookUrl = resolvedWebhook,
+            deviceToken = resolvedToken,
+            deviceId = resolvedDeviceId,
+            deviceSecret = resolvedSecret,
+            baseUrl = resolvedBase,
+            userEmail = resolvedEmail
+        )
     }
 
     fun readLastScannedPayload(): String = securePrefs.getString(KEY_LAST_SCANNED_PAYLOAD, "").orEmpty()
@@ -99,14 +139,21 @@ class SecurePreferencesManager(private val context: Context) {
         val parseResult = parseQrJson(trimmedRaw)
         if (parseResult.isSuccess) {
             val config = parseResult.getOrThrow()
-            saveConfig(config.webhookUrl, config.deviceToken, config.deviceId)
+            saveConfig(
+                webhookUrl = config.webhookUrl,
+                deviceToken = config.deviceToken,
+                deviceId = config.deviceId,
+                deviceSecret = config.deviceSecret,
+                baseUrl = config.baseUrl,
+                userEmail = config.userEmail
+            )
         }
         return parseResult
     }
 
     fun clearConfig() {
         securePrefs.edit().clear().apply()
-        _configState.value = ConfigData("", "", "")
+        _configState.value = ConfigData()
     }
 
     fun readAllowedSenders(): Set<String> {
@@ -116,7 +163,7 @@ class SecurePreferencesManager(private val context: Context) {
             generalPrefs.edit().putStringSet(KEY_ALLOWED_SENDERS, defaults).apply()
             defaults
         } else {
-            saved
+            saved.toSet()
         }
     }
 
@@ -224,7 +271,9 @@ class SecurePreferencesManager(private val context: Context) {
     }
 
     fun isWhitelistEnabled(): Boolean {
-        return generalPrefs.getBoolean(KEY_WHITELIST_ENABLED, true)
+        // Default to false so all valid MFS/NPSB/Bank SMS reach the server parser without silent drops.
+        // Users can still toggle strict whitelist validation on at any time.
+        return generalPrefs.getBoolean(KEY_WHITELIST_ENABLED, false)
     }
 
     fun setWhitelistEnabled(enabled: Boolean) {
@@ -239,7 +288,7 @@ class SecurePreferencesManager(private val context: Context) {
             generalPrefs.edit().putStringSet(KEY_IGNORE_KEYWORDS, defaults).apply()
             defaults
         } else {
-            saved
+            saved.toSet()
         }
     }
 
@@ -267,6 +316,42 @@ class SecurePreferencesManager(private val context: Context) {
         return _ignoreKeywords.value.any { kw -> kw.isNotBlank() && lower.contains(kw.lowercase()) }
     }
 
+    fun getCleaningIntervalDays(): Int {
+        return generalPrefs.getInt(KEY_CLEANING_INTERVAL_DAYS, DEFAULT_CLEANING_DAYS).coerceIn(1, 90)
+    }
+
+    fun setCleaningIntervalDays(days: Int) {
+        val clamped = days.coerceIn(1, 90)
+        generalPrefs.edit().putInt(KEY_CLEANING_INTERVAL_DAYS, clamped).apply()
+        _cleaningIntervalDays.value = clamped
+    }
+
+    fun isAutoCleanEnabled(): Boolean {
+        return generalPrefs.getBoolean(KEY_AUTO_CLEAN_ENABLED, true)
+    }
+
+    fun setAutoCleanEnabled(enabled: Boolean) {
+        generalPrefs.edit().putBoolean(KEY_AUTO_CLEAN_ENABLED, enabled).apply()
+        _isAutoCleanEnabled.value = enabled
+    }
+
+    fun getLastAutoCleanMillis(): Long {
+        return generalPrefs.getLong(KEY_LAST_AUTO_CLEAN_MILLIS, 0L)
+    }
+
+    fun setLastAutoCleanMillis(millis: Long) {
+        generalPrefs.edit().putLong(KEY_LAST_AUTO_CLEAN_MILLIS, millis).apply()
+    }
+
+    fun isCloudSyncEnabled(): Boolean {
+        return generalPrefs.getBoolean(KEY_CLOUD_SYNC_ENABLED, true)
+    }
+
+    fun setCloudSyncEnabled(enabled: Boolean) {
+        generalPrefs.edit().putBoolean(KEY_CLOUD_SYNC_ENABLED, enabled).apply()
+        _isCloudSyncEnabled.value = enabled
+    }
+
     companion object {
         private const val TAG = "ZeroPaySecurePrefs"
         private const val PREFS_SECURE_NAME = "zeropay_secure_prefs"
@@ -277,14 +362,23 @@ class SecurePreferencesManager(private val context: Context) {
         private const val KEY_DEVICE_TOKEN = "device_token"
         private const val KEY_DEVICE_SECRET = "device_secret"
         private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_BASE_URL = "base_url"
+        private const val KEY_USER_EMAIL = "user_email"
         private const val KEY_ALLOWED_SENDERS = "allowed_senders_list"
         private const val KEY_FORWARDING_ACTIVE = "forwarding_active"
         private const val KEY_WHITELIST_ENABLED = "whitelist_validation_enabled"
         private const val KEY_IGNORE_KEYWORDS = "ignore_keywords_list"
         private const val KEY_LAST_SCANNED_PAYLOAD = "last_scanned_payload"
         private const val KEY_CUSTOM_FILTER_RULES = "custom_filter_rules_list"
+        private const val KEY_CLEANING_INTERVAL_DAYS = "cleaning_interval_days"
+        private const val KEY_AUTO_CLEAN_ENABLED = "auto_clean_enabled"
+        private const val KEY_LAST_AUTO_CLEAN_MILLIS = "last_auto_clean_millis"
+        private const val KEY_CLOUD_SYNC_ENABLED = "cloud_sync_enabled"
 
-        val DEFAULT_SENDERS = PredefinedSenders.DEFAULT_ENABLED_IDS
+        const val DEFAULT_CLEANING_DAYS = 30
+
+        val DEFAULT_SENDERS: Set<String>
+            get() = PredefinedSenders.DEFAULT_ENABLED_IDS
 
         val DEFAULT_IGNORE_KEYWORDS = setOf(
             "otp",

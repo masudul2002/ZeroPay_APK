@@ -13,7 +13,6 @@ import android.widget.Toast
 import com.example.ZeroPayApp
 import com.example.data.network.DispatchResult
 import com.example.data.repository.SmsRepository
-import com.example.util.ExtractedTransactionData
 import com.example.util.FilterEvaluation
 import com.example.util.SmsFilterAndParser
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +33,6 @@ class SmsReceiver : BroadcastReceiver() {
             return
         }
 
-        // Extract sender and concatenate full message body for multi-part SMS
         val firstMessage = messages[0]
         val sender = firstMessage.displayOriginatingAddress
             ?: firstMessage.originatingAddress
@@ -54,17 +52,17 @@ class SmsReceiver : BroadcastReceiver() {
 
         val repository = SmsRepository.getInstance(context)
 
-        // Step A: Strict Transaction Evaluation & Gateway Parsing
+        // Optional local enrichment only — NEVER drop SMS based on strict client-side TrxID/regex matching.
+        // Server-side ParserRegistry & amount-tweaking MatchingEngine are authoritative.
         val customRules = repository.getCustomFilterRules()
         val evaluation = SmsFilterAndParser.evaluateSms(sender, fullBody, customRules)
+        val optionalCleanData = (evaluation as? FilterEvaluation.Allowed)?.data
 
-        // If the SMS is not a verified transaction and sender is not whitelisted, drop completely
-        if (evaluation is FilterEvaluation.Ignored && !repository.isSenderAllowed(sender)) {
-            Log.d(TAG, "SMS from unlisted sender '$sender' is not a payment transaction (${evaluation.reason}). Dropping completely.")
-            return
+        // Quick exit only if strict whitelist is enabled AND sender is not whitelisted
+        if (!repository.isSenderAllowed(sender)) {
+            Log.d(TAG, "Sender '$sender' is not in active whitelist. Dropping/logging locally.")
         }
 
-        // Show Toast: "SMS intercepted: [Sender]"
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(
                 context.applicationContext,
@@ -79,59 +77,54 @@ class SmsReceiver : BroadcastReceiver() {
             PowerManager.PARTIAL_WAKE_LOCK,
             "ZeroPay:SmsDispatchWakeLock"
         )
-        wakeLock?.acquire(60_000L) // 60 seconds max to accommodate network timeouts
+        wakeLock?.acquire(60_000L)
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                when (evaluation) {
-                    is FilterEvaluation.Ignored -> {
-                        // Step C: Drop OTPs, promotional alerts, debit notices, and statements. Log in Room DB.
-                        Log.d(TAG, "Step C: SMS from '$sender' ignored (${evaluation.reason}). Logging locally.")
-                        repository.logIgnoredSms(
-                            sender = sender,
-                            messageBody = fullBody,
-                            simSlot = simSlot,
-                            reason = evaluation.reason
-                        )
-                    }
-                    is FilterEvaluation.Allowed -> {
-                        // Step D: Valid incoming payment receipt. Forward clean payload to webhook.
-                        val cleanData = evaluation.data
-                        Log.d(TAG, "Step D: Valid ${cleanData.gateway} payment receipt detected from '$sender' (Amount: ${cleanData.amount}, TrxID: ${cleanData.trxId}). Forwarding clean payload.")
-                        val result = repository.processIncomingSms(
-                            sender = sender,
-                            messageBody = fullBody,
-                            simSlot = simSlot,
-                            cleanData = cleanData
-                        )
+                val result = repository.processIncomingSms(
+                    sender = sender,
+                    messageBody = fullBody,
+                    simSlot = simSlot,
+                    cleanData = optionalCleanData
+                )
 
-                        withContext(Dispatchers.Main) {
-                            when (result) {
-                                is DispatchResult.Success -> {
-                                    Log.d(TAG, "SMS forwarded successfully to Zero Pay webhook!")
-                                    ZeroPayApp.showForwardSuccessNotification(
+                val displayLabel = if (optionalCleanData != null) {
+                    "${optionalCleanData.gateway} (${optionalCleanData.trxId})"
+                } else {
+                    sender.ifBlank { "SMS" }
+                }
+
+                withContext(Dispatchers.Main) {
+                    when (result) {
+                        is DispatchResult.Success -> {
+                            Log.d(TAG, "SMS forwarded successfully (HTTP ${result.code})")
+                            ZeroPayApp.showForwardSuccessNotification(
+                                context = context,
+                                sender = displayLabel,
+                                code = result.code
+                            )
+                        }
+                        is DispatchResult.Failure -> {
+                            Log.w(TAG, "SMS dispatch result: ${result.errorMessage}")
+                            if (
+                                result.errorMessage != "Forwarding paused" &&
+                                result.errorMessage != "Contains ignored keyword" &&
+                                result.errorMessage != "Sender not allowed"
+                            ) {
+                                if (result.errorMessage.contains("queued", ignoreCase = true) ||
+                                    result.errorMessage.contains("retry", ignoreCase = true)
+                                ) {
+                                    ZeroPayApp.showForwardQueuedNotification(
                                         context = context,
-                                        sender = "${cleanData.gateway} (${cleanData.trxId})",
-                                        code = result.code
+                                        sender = displayLabel,
+                                        note = result.errorMessage
                                     )
-                                }
-                                is DispatchResult.Failure -> {
-                                    Log.w(TAG, "SMS dispatch result: ${result.errorMessage}")
-                                    if (result.errorMessage != "Forwarding paused") {
-                                        if (result.errorMessage.contains("queued", ignoreCase = true) || result.errorMessage.contains("retry", ignoreCase = true)) {
-                                            ZeroPayApp.showForwardQueuedNotification(
-                                                context = context,
-                                                sender = "${cleanData.gateway} (${cleanData.trxId})",
-                                                note = result.errorMessage
-                                            )
-                                        } else {
-                                            ZeroPayApp.showForwardFailureNotification(
-                                                context = context,
-                                                sender = sender,
-                                                error = result.errorMessage
-                                            )
-                                        }
-                                    }
+                                } else {
+                                    ZeroPayApp.showForwardFailureNotification(
+                                        context = context,
+                                        sender = sender,
+                                        error = result.errorMessage
+                                    )
                                 }
                             }
                         }
@@ -144,19 +137,15 @@ class SmsReceiver : BroadcastReceiver() {
                     if (wakeLock?.isHeld == true) {
                         wakeLock.release()
                     }
-                } catch (ignored: Exception) {}
+                } catch (_: Exception) {}
                 pendingResult.finish()
             }
         }
     }
 
-    private fun isTransactionSms(messageBody: String, sender: String = ""): Boolean {
-        return SmsFilterAndParser.evaluateSms(sender, messageBody) is FilterEvaluation.Allowed
-    }
-
     private fun detectSimSlot(intent: Intent): String {
         return try {
-            val extras = intent.extras ?: return "SIM_1"
+            val extras = intent.extras ?: return "SLOT_1"
             val slot = when {
                 extras.containsKey("slot") -> extras.getInt("slot", 0)
                 extras.containsKey("simSlot") -> extras.getInt("simSlot", 0)
@@ -168,37 +157,27 @@ class SmsReceiver : BroadcastReceiver() {
                 }
                 else -> 0
             }
-            if (slot == 1) "SIM_2" else "SIM_1"
-        } catch (e: Exception) {
-            "SIM_1"
+            if (slot == 1) "SLOT_2" else "SLOT_1"
+        } catch (_: Exception) {
+            "SLOT_1"
         }
     }
 
     companion object {
         private const val TAG = "ZeroPaySmsReceiver"
 
-        // Transaction ID regex: matches TrxID, TxnId, Trx, Transaction ID, Txn
         private val TRANSACTION_ID_REGEX = Regex(
             """(?i)\b(TrxID|TxnId|Transaction\s*ID|Trx\s*ID|Txn\s*ID|Trx|Txn)(\b|[:#\s\d]|$)"""
         )
 
-        // Financial keywords regex: matches Tk, BDT, Amount, Balance, Received, Sent, Fee
         private val FINANCIAL_REGEX = Regex(
             """(?i)\b(Tk|BDT|Amount|Balance|Received|Sent|Fee)(\b|[:#.\s\d]|$)"""
         )
 
-        /**
-         * Validates if the message is a genuine transaction SMS:
-         * The message body MUST contain at least one Transaction ID keyword
-         * (e.g., "TrxID", "TxnId", "Trx", "Transaction ID", "Txn")
-         * AND at least one Financial keyword
-         * (e.g., "Tk", "BDT", "Amount", "Balance", "Received", "Sent", "Fee").
-         */
         fun checkIsTransactionSms(messageBody: String): Boolean {
             if (messageBody.isBlank()) return false
-            val hasTransactionKeyword = TRANSACTION_ID_REGEX.containsMatchIn(messageBody)
-            val hasFinancialKeyword = FINANCIAL_REGEX.containsMatchIn(messageBody)
-            return hasTransactionKeyword && hasFinancialKeyword
+            return TRANSACTION_ID_REGEX.containsMatchIn(messageBody) &&
+                FINANCIAL_REGEX.containsMatchIn(messageBody)
         }
     }
 }
