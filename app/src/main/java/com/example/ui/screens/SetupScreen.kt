@@ -21,17 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -40,11 +35,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -74,7 +67,6 @@ import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import com.example.data.network.DispatchResult
 import com.example.R
 import com.example.ui.MainViewModel
 import com.example.ui.permission.SmsPermissionRationaleDialog
@@ -104,8 +96,6 @@ fun SetupScreen(
     var loginPassword by remember { mutableStateOf("") }
     var isLoginPasswordVisible by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
-    var showPasteJsonDialog by remember { mutableStateOf(false) }
-    var pasteJsonInput by remember { mutableStateOf("") }
 
     val permissionState = rememberSmsPermissionState()
     val launcher = rememberLauncherForActivityResult(
@@ -339,26 +329,6 @@ fun SetupScreen(
                         fontWeight = FontWeight.Bold
                     )
                 }
-
-                OutlinedButton(
-                    onClick = { showPasteJsonDialog = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("setup_paste_json_button"),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentPaste,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Paste Pairing JSON",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
             }
         }
 
@@ -584,106 +554,6 @@ fun SetupScreen(
             },
             onDismiss = {
                 permissionState.showSettingsDialog = false
-            }
-        )
-    }
-
-    if (showPasteJsonDialog) {
-        var localError by remember { mutableStateOf<String?>(null) }
-        var isSubmittingPaste by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = {
-                if (!isSubmittingPaste) {
-                    showPasteJsonDialog = false
-                    localError = null
-                }
-            },
-            title = { Text("Paste Setup JSON") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Paste the pairing JSON string from your Zero Pay dashboard:",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    OutlinedTextField(
-                        value = pasteJsonInput,
-                        onValueChange = {
-                            pasteJsonInput = it
-                            localError = null
-                        },
-                        placeholder = {
-                            Text(
-                                "{\"webhookUrl\":\"https://...\",\"deviceId\":\"...\",\"deviceToken\":\"...\"}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        },
-                        maxLines = 6,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("paste_pairing_json_input")
-                    )
-                    if (localError != null) {
-                        Text(
-                            text = localError ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val input = pasteJsonInput.trim()
-                        if (input.isBlank()) {
-                            localError = "Please paste a valid JSON string"
-                            return@Button
-                        }
-                        isSubmittingPaste = true
-                        localError = null
-                        scope.launch {
-                            val result = viewModel.connectAndHandshakePayload(input)
-                            isSubmittingPaste = false
-                            when (result) {
-                                is DispatchResult.Success -> {
-                                    Toast.makeText(context, "Connected & Paired successfully!", Toast.LENGTH_SHORT).show()
-                                    showPasteJsonDialog = false
-                                    onSetupComplete()
-                                }
-                                is DispatchResult.Failure -> {
-                                    val toastMsg = if (result.errorMessage.contains("Invalid Token", ignoreCase = true) || result.code in listOf(400, 401, 403, 404)) {
-                                        "Invalid Token or Server Rejected Pairing"
-                                    } else {
-                                        result.errorMessage
-                                    }
-                                    Toast.makeText(context, toastMsg, Toast.LENGTH_LONG).show()
-                                    localError = toastMsg
-                                }
-                            }
-                        }
-                    },
-                    enabled = !isSubmittingPaste,
-                    modifier = Modifier.testTag("submit_paste_json_button")
-                ) {
-                    if (isSubmittingPaste) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Verifying...")
-                    } else {
-                        Text("Save & Connect")
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showPasteJsonDialog = false
-                        localError = null
-                    },
-                    enabled = !isSubmittingPaste
-                ) {
-                    Text("Cancel")
-                }
             }
         )
     }

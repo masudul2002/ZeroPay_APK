@@ -44,24 +44,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.QrCode
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -123,8 +116,6 @@ fun ScannerScreen(
 
     var cameraInstance by remember { mutableStateOf<Camera?>(null) }
     var isTorchOn by remember { mutableStateOf(false) }
-    var showManualInputDialog by remember { mutableStateOf(false) }
-    var manualJsonText by remember { mutableStateOf("") }
     var scannedSuccessConfig by remember { mutableStateOf<ConfigData?>(null) }
     var scanErrorMessage by remember { mutableStateOf<String?>(null) }
     var isSuccessDetected by remember { mutableStateOf(false) }
@@ -243,13 +234,13 @@ fun ScannerScreen(
                 detectedPayload = detectedPayloadText
             )
 
-            // Top Bar Controls (Torch & Manual Paste)
+            // Top Bar Controls (Torch Toggle)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 40.dp)
                     .align(Alignment.TopCenter),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.Start,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -263,7 +254,7 @@ fun ScannerScreen(
                     },
                     modifier = Modifier
                         .size(48.dp)
-                        
+                        .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.6f))
                         .testTag("torch_toggle_button")
                 ) {
@@ -272,20 +263,6 @@ fun ScannerScreen(
                         contentDescription = "Torch Toggle",
                         tint = if (isTorchOn) Color.Yellow else Color.White
                     )
-                }
-
-                Button(
-                    onClick = { showManualInputDialog = true },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.Black.copy(alpha = 0.6f),
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.testTag("paste_config_button")
-                ) {
-                    Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Paste JSON")
                 }
             }
 
@@ -329,20 +306,11 @@ fun ScannerScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Align the QR code from your Zero Pay dashboard inside the frame above to configure this device.",
+                        text = "Align the QR code from your Zero Pay dashboard inside the frame above to connect this device.",
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = { showManualInputDialog = true },
-                        modifier = Modifier.fillMaxWidth().testTag("manual_paste_fallback_button")
-                    ) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Paste Pairing JSON Manually")
-                    }
                 }
             }
 
@@ -370,7 +338,7 @@ fun ScannerScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "The app needs camera access to scan your Zero Pay device setup QR code.",
+                    text = "The app needs camera access to scan your Zero Pay device setup QR code, or press back to sign in with Base URL & Password.",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     color = Color.LightGray
@@ -381,12 +349,6 @@ fun ScannerScreen(
                     modifier = Modifier.testTag("request_camera_permission_button")
                 ) {
                     Text("Allow Camera Access")
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                TextButton(
-                    onClick = { showManualInputDialog = true }
-                ) {
-                    Text("Or enter configuration manually", color = ZeroBlueLight)
                 }
             }
         }
@@ -456,84 +418,6 @@ fun ScannerScreen(
                     qrAnalyzer.setScanningEnabled(true)
                 }) {
                     Text("Scan Again")
-                }
-            }
-        )
-    }
-
-    // Manual JSON Dialog
-    if (showManualInputDialog) {
-        AlertDialog(
-            onDismissRequest = { showManualInputDialog = false },
-            title = { Text("Enter Setup JSON") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Paste the JSON string from your Zero Pay setup screen:",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    OutlinedTextField(
-                        value = manualJsonText,
-                        onValueChange = { manualJsonText = it },
-                        placeholder = {
-                            Text(
-                                "{\"webhookUrl\": \"https://www.zero-pay.tech/api/v1/webhook\", \"deviceId\": \"dev_...\", \"deviceToken\": \"zp_dev_tok_...\"}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        },
-                        maxLines = 6,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("manual_json_input")
-                    )
-                }
-            },
-            confirmButton = {
-                var isSubmittingManual by remember { mutableStateOf(false) }
-                Button(
-                    onClick = {
-                        val text = manualJsonText.trim()
-                        if (text.isBlank()) {
-                            scanErrorMessage = "Please enter setup JSON"
-                            return@Button
-                        }
-                        isSubmittingManual = true
-                        scope.launch {
-                            val result = viewModel.connectAndHandshakePayload(text)
-                            isSubmittingManual = false
-                            when (result) {
-                                is DispatchResult.Success -> {
-                                    Toast.makeText(context, "Connected & Paired successfully!", Toast.LENGTH_SHORT).show()
-                                    showManualInputDialog = false
-                                    onScanSuccess()
-                                }
-                                is DispatchResult.Failure -> {
-                                    val toastMsg = if (result.errorMessage.contains("Invalid Token", ignoreCase = true) || result.code in listOf(400, 401, 403, 404)) {
-                                        "Invalid Token or Server Rejected Pairing"
-                                    } else {
-                                        result.errorMessage
-                                    }
-                                    Toast.makeText(context, toastMsg, Toast.LENGTH_LONG).show()
-                                    scanErrorMessage = toastMsg
-                                }
-                            }
-                        }
-                    },
-                    enabled = !isSubmittingManual,
-                    modifier = Modifier.testTag("submit_manual_json_button")
-                ) {
-                    if (isSubmittingManual) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Verifying...")
-                    } else {
-                        Text("Save & Connect")
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showManualInputDialog = false }) {
-                    Text("Cancel")
                 }
             }
         )
