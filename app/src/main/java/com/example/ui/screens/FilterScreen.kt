@@ -75,6 +75,12 @@ fun FilterScreen(
     val customRules by viewModel.customFilterRules.collectAsState()
 
     var showAddRuleDialog by remember { mutableStateOf(false) }
+    var showAddSenderDialog by remember { mutableStateOf(false) }
+
+    val predefinedIds = remember { PredefinedSenders.ALL.map { it.id }.toSet() }
+    val customManualSenders = remember(allowedSenders) {
+        allowedSenders.filter { !predefinedIds.contains(it) }.sorted()
+    }
 
     // Group predefined senders into ordered categories: Top MFS, Payment Gateways, Top Banks
     val categories = remember {
@@ -191,18 +197,16 @@ fun FilterScreen(
                 }
 
                 Button(
-                    onClick = {
-                        viewModel.setAllSenders(PredefinedSenders.DEFAULT_ENABLED_IDS)
-                    },
-                    modifier = Modifier.weight(1.3f).testTag("reset_default_senders_button"),
+                    onClick = { showAddSenderDialog = true },
+                    modifier = Modifier.weight(1.3f).testTag("add_sender_button"),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary
+                        containerColor = MaterialTheme.colorScheme.primary
                     )
                 ) {
-                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("bKash & Nagad", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Add Sender", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
                 OutlinedButton(
@@ -213,6 +217,66 @@ fun FilterScreen(
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("Deselect All", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // Custom Manual Senders Section (user-added shortcodes, sender IDs, or phone numbers)
+        if (customManualSenders.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_senders_card"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Custom Senders (${customManualSenders.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        customManualSenders.forEach { customSender ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = customSender,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    IconButton(
+                                        onClick = { viewModel.removeSender(customSender) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Remove sender",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -511,6 +575,69 @@ fun FilterScreen(
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+
+    if (showAddSenderDialog) {
+        var senderInput by remember { mutableStateOf("") }
+        var senderError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showAddSenderDialog = false },
+            title = { Text("Add Custom Sender", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Enter an SMS sender ID, shortcode, bank name, or phone number to whitelist (e.g. 16259, CityBank, 017XXXXXXXX).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = senderInput,
+                        onValueChange = {
+                            senderInput = it
+                            senderError = null
+                        },
+                        label = { Text("Sender ID / Number") },
+                        placeholder = { Text("e.g. 16259 or BankName") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("manual_sender_input")
+                    )
+                    if (senderError != null) {
+                        Text(
+                            text = senderError ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = senderInput.trim()
+                        if (trimmed.isBlank()) {
+                            senderError = "Sender ID or number cannot be empty"
+                            return@Button
+                        }
+                        viewModel.addCustomSender(trimmed)
+                        showAddSenderDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_add_sender_button")
+                ) {
+                    Text("Add Sender")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddSenderDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showAddRuleDialog) {
