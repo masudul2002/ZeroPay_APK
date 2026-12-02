@@ -40,12 +40,20 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun connectAndHandshake(
         webhookUrl: String,
         deviceToken: String,
-        deviceId: String = ""
+        deviceId: String = "",
+        deviceSecret: String = "",
+        baseUrl: String = ""
     ): DispatchResult {
         _isConnecting.value = true
         _connectionError.value = null
         try {
-            val result = repository.verifyAndConnect(webhookUrl, deviceToken, deviceId)
+            val result = repository.verifyAndConnect(
+                webhookUrl = webhookUrl,
+                deviceToken = deviceToken,
+                deviceId = deviceId,
+                deviceSecret = deviceSecret,
+                baseUrl = baseUrl
+            )
             when (result) {
                 is DispatchResult.Success -> {
                     _statusMessage.value = "Paired successfully with Zero Pay! (HTTP ${result.code})"
@@ -80,7 +88,13 @@ class SetupViewModel(application: Application) : AndroidViewModel(application) {
                 return DispatchResult.Failure(code = null, errorMessage = err)
             }
             val config = parseResult.getOrThrow()
-            return connectAndHandshake(config.webhookUrl, config.deviceToken, config.deviceId)
+            return connectAndHandshake(
+                webhookUrl = config.webhookUrl,
+                deviceToken = config.deviceToken,
+                deviceId = config.deviceId,
+                deviceSecret = config.deviceSecret,
+                baseUrl = config.baseUrl
+            )
         } finally {
             _isConnecting.value = false
         }

@@ -56,22 +56,29 @@ class QrCodeAnalyzer(
                 val height = image.height
 
                 // Extract exact width * height luminance data avoiding rowStride padding distortions
-                val yuvBytes = if (rowStride == width && pixelStride == 1) {
-                    val bytes = ByteArray(yBuffer.remaining())
-                    yBuffer.get(bytes)
+                yBuffer.rewind()
+                val yuvBytes = if (rowStride == width && pixelStride == 1 && yBuffer.remaining() >= width * height) {
+                    val bytes = ByteArray(width * height)
+                    yBuffer.get(bytes, 0, width * height)
                     bytes
                 } else {
                     val cleanBytes = ByteArray(width * height)
                     val rowBuffer = ByteArray(rowStride)
                     for (y in 0 until height) {
-                        yBuffer.position(y * rowStride)
+                        val rowStart = y * rowStride
+                        if (rowStart >= yBuffer.limit()) break
+                        yBuffer.position(rowStart)
                         if (pixelStride == 1) {
-                            yBuffer.get(cleanBytes, y * width, width)
+                            val toRead = Math.min(width, yBuffer.remaining())
+                            yBuffer.get(cleanBytes, y * width, toRead)
                         } else {
                             val available = Math.min(rowStride, yBuffer.remaining())
                             yBuffer.get(rowBuffer, 0, available)
                             for (x in 0 until width) {
-                                cleanBytes[y * width + x] = rowBuffer[x * pixelStride]
+                                val srcIdx = x * pixelStride
+                                if (srcIdx < available) {
+                                    cleanBytes[y * width + x] = rowBuffer[srcIdx]
+                                }
                             }
                         }
                     }

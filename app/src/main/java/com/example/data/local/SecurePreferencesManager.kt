@@ -102,9 +102,16 @@ class SecurePreferencesManager(private val context: Context) {
         val current = readConfig()
         val resolvedWebhook = webhookUrl.trim()
         val resolvedToken = deviceToken.trim()
-        val resolvedSecret = deviceSecret.trim().ifBlank { current.deviceSecret }
-        val resolvedBase = baseUrl.trim().ifBlank { current.baseUrl }
-        val resolvedEmail = userEmail.trim().ifBlank { current.userEmail }
+        // Never carry over a stale deviceSecret from a previous/different device pairing
+        val isSameDevice = deviceId.trim().isNotBlank() &&
+            deviceId.trim().equals(current.deviceId.trim(), ignoreCase = true) &&
+            resolvedToken == current.deviceToken.trim()
+        val resolvedSecret = deviceSecret.trim().ifBlank { if (isSameDevice) current.deviceSecret else "" }
+        val resolvedBase = baseUrl.trim().ifBlank {
+            val idx = resolvedWebhook.indexOf("/api/")
+            if (idx > 0) resolvedWebhook.substring(0, idx).trimEnd('/') else current.baseUrl
+        }
+        val resolvedEmail = userEmail.trim().ifBlank { if (isSameDevice) current.userEmail else "" }
         val resolvedDeviceId = deviceId.trim().ifBlank {
             if (resolvedWebhook.isNotBlank() && resolvedToken.isNotBlank()) "sim-gateway-01" else ""
         }

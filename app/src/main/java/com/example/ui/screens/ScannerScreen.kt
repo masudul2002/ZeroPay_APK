@@ -11,8 +11,11 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import android.util.Size
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -195,7 +198,17 @@ fun ScannerScreen(
                                 it.surfaceProvider = previewView.surfaceProvider
                             }
 
+                            val resolutionSelector = ResolutionSelector.Builder()
+                                .setResolutionStrategy(
+                                    ResolutionStrategy(
+                                        Size(1280, 720),
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                    )
+                                )
+                                .build()
+
                             val imageAnalysis = ImageAnalysis.Builder()
+                                .setResolutionSelector(resolutionSelector)
                                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                 .build()
                                 .also {
@@ -323,19 +336,12 @@ fun ScannerScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
-                        onClick = {
-                            // Demo payload button for instant testing
-                            val demoJson = """{"webhookUrl": "https://zeropay-dev.vercel.app/api/v1/webhook", "deviceToken": "dev-token-secret-12345", "deviceId": "android-samsung-a52-01"}"""
-                            val result = viewModel.onQrScanned(demoJson)
-                            if (result.isSuccess) {
-                                onScanSuccess()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("use_sample_qr_button")
+                        onClick = { showManualInputDialog = true },
+                        modifier = Modifier.fillMaxWidth().testTag("manual_paste_fallback_button")
                     ) {
-                        Icon(Icons.Default.QrCode, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Use Sample Zero Pay Config")
+                        Text("Paste Pairing JSON Manually")
                     }
                 }
             }
@@ -471,7 +477,7 @@ fun ScannerScreen(
                         onValueChange = { manualJsonText = it },
                         placeholder = {
                             Text(
-                                "{\"webhookUrl\": \"https://...\", \"deviceSecret\": \"...\", \"deviceId\": \"...\"}",
+                                "{\"webhookUrl\": \"https://www.zero-pay.tech/api/v1/webhook\", \"deviceId\": \"dev_...\", \"deviceToken\": \"zp_dev_tok_...\"}",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         },
